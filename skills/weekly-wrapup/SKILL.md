@@ -29,7 +29,7 @@ skill.
 > no dry-run.
 
 Generates a weekly wrapup from the persisted `/insights` report plus a
-cross-project `/standup`, compares it against last week, and appends a
+cross-project standup, compares it against last week, and appends a
 critical GitHub-issues table and next-steps section. It only runs when the
 user invokes `/weekly-wrapup` directly or a scheduled weekly routine triggers
 it — never from general talk about progress or retros.
@@ -77,10 +77,31 @@ wrapup that silently scanned four repos because a config failed to load is worse
 reports the failure.
 
 #### 2.2 Git activity
-Invoke the `standup` skill (`engineering:standup`) over every project in that list, pulling the
-last 7 days of git activity (commits, PRs opened/reviewed/merged) from each `path`. Read the
-full standup output. If the Skill tool cannot resolve `engineering:standup`, gather the same
-`git`/`gh` data directly and record the substitution as a finding.
+
+**Window.** The window starts where the previous wrapup's window ended, so each merge is
+counted in exactly one wrapup. Take the start from the first source that has it:
+
+1. the end time on the `**Window:**` line of the most recent prior `wrapup.md`;
+2. the `finished` time in `/home/alex/Projects/WeeklyWrapup/.last-run-status`, when that line
+   starts with `PASS`;
+3. seven days ago, with a note in the wrapup that no earlier window was found.
+
+The window ends now: capture `date -Is` before gathering.
+
+**Gather.** Run `scripts/standup_gather.py`, which sits beside this file (source checkout:
+`/home/alex/Projects/my-skills/skills/weekly-wrapup/scripts/standup_gather.py`):
+
+`python3 <script> --since <window start, ISO 8601 with UTC offset>`
+
+It runs `git fetch --prune` in every project and prints one JSON object per project: commits
+and no-PR commits on the default branch, PRs merged / opened / open now, issues opened /
+closed / open now, and the worktree count. A row holding `error` was not measured; name that
+project and the error in the wrapup.
+
+**Mine and others.** Every PR list comes split into `mine` (the `gh` user) and `others` (other
+agents, teammates, bots). Report them as two queues and name each `others` author. `mine` is
+the user's backlog. `others` is context: a recommendation may ask the user to review one of
+those PRs, while landing, fixing or closing it stays with its author.
 
 #### 2.3 Cross-tool activity
 The insights report in step 1 covers Claude Code sessions only. Work done in other agentic
@@ -134,17 +155,20 @@ Rows landing in `(unlisted)` name a workspace absent from `projects.json`; surfa
 list can be corrected, and never invent a canonical name for one.
 
 **Done when:** a per-project activity summary exists for every project in the list, or an
-explicit "no activity this week" note for the quiet ones, and cross-tool counts are captured
-for each tool or its absence recorded.
+explicit "no activity this week" note for the quiet ones, the window's start and end are
+captured, and cross-tool counts are captured for each tool or its absence recorded.
 
 ### 3. Write the base wrapup file
 - Get today's ISO date (`date +%F`); `mkdir -p /home/alex/Projects/WeeklyWrapup/<isodate>`.
-- Write `/home/alex/Projects/WeeklyWrapup/<isodate>/wrapup.md` with `## Insights` (full extracted
-  narrative + report date) and `## Standup` (full cross-project summary). Under `## Standup`,
-  the git activity comes first and `### Cross-Tool Activity` closes the section.
+- Write `/home/alex/Projects/WeeklyWrapup/<isodate>/wrapup.md`. Directly under the title put
+  `**Window:** <start> → <end>`, both ISO 8601 with UTC offset: next week's run reads its
+  start from this line. Then `## Insights` (full extracted narrative + report date) and
+  `## Standup` (full cross-project summary). Under `## Standup`, the git activity comes first
+  and `### Cross-Tool Activity` closes the section.
 
-**Done when:** both sections exist in the new file, in full, and `### Cross-Tool Activity` is
-present with either per-project numbers or a recorded reason there are none.
+**Done when:** the `**Window:**` line and both sections exist in the new file, in full, and
+`### Cross-Tool Activity` is present with either per-project numbers or a recorded reason
+there are none.
 
 ### 4. Load last week's wrapup
 - List `/home/alex/Projects/WeeklyWrapup/*/wrapup.md`, excluding the file just created; take the
@@ -176,15 +200,16 @@ Insights and the standup measure *activity*. This step measures *conformance and
 where your own rules, hooks and permissions fought you this week — so the issues table below
 has evidence about the harness, not only about the work.
 
-Invoke the `ThinkTime:improve-me` skill via the `Skill` tool with `--days 7`: the wrapup's window, not
+Invoke the `think-time:improve-me` skill via the `Skill` tool with `--days 7`: the wrapup's window, not
 the skill's monthly default. **Block until it returns.** It runs its signal collector over the
 week's session transcripts and writes `~/Projects/Improvements/<isodate>/report.md`.
 
-**If the `Skill` tool cannot resolve `ThinkTime:improve-me`** — a paste-invoked headless run resolves no
-skills — read its SKILL.md from disk and follow it directly. It lives in the ThinkTime plugin
-(ClaudeConfig#240), so try, in order: the source checkout
-`/home/alex/Projects/ThinkTime/ThinkTime/improve-me/skills/improve-me/SKILL.md`, then the
-newest installed copy, `ls ~/.claude/plugins/cache/*/ThinkTime/*/improve-me/skills/improve-me/SKILL.md | sort -t/ -k9,9V | tail -1`.
+**If the `Skill` tool cannot resolve `think-time:improve-me`** — a paste-invoked headless run resolves no
+skills — read its SKILL.md from disk and follow it directly. It lives in the `think-time` plugin
+(named `ThinkTime` before 2.0.0; the checkout folder kept that name), so try, in order: the
+source checkout `/home/alex/Projects/ThinkTime/ThinkTime/improve-me/skills/improve-me/SKILL.md`,
+then the newest installed copy under either name,
+`ls ~/.claude/plugins/cache/*/{think-time,ThinkTime}/*/improve-me/skills/improve-me/SKILL.md 2>/dev/null | sort -t/ -k9,9V | tail -1`.
 
 Append `## Harness Audit` holding the report's path, its executive summary, and each ranked
 finding condensed to one line (evidence → harm → change). Do not restate the full report — the
@@ -233,7 +258,8 @@ issue number, an `#N (existing)` reference, or a recorded filing failure.
 
 ### 8. Next steps
 Append `## Next Steps` — a prioritized list for the coming week, each item traceable to a
-finding in steps 5–7, not generic advice.
+finding in steps 5–7, not generic advice. Items about open PRs follow the mine/others rule in
+step 2.2.
 
 **Done when:** every item traces back to a specific finding above it.
 
