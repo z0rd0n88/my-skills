@@ -98,6 +98,13 @@ and no-PR commits on the default branch, PRs merged / opened / open now, issues 
 closed / open now, and the worktree count. A row holding `error` was not measured; name that
 project and the error in the wrapup.
 
+**Accepted direct pushes.** A row with `direct_pushes_accepted: true` comes from a project whose
+`projects.json` entry sets that flag: the owner has decided that commits may land on its default
+branch without a PR. Report that row's no-PR count in the standup table as information, marked
+"accepted". Do not raise it as a problem, regression, harness finding, issue row, next step or
+spec requirement, and do not recommend branch protection for it. Every other project's no-PR
+commits are still findings.
+
 **Mine and others.** Every PR list comes split into `mine` (the `gh` user) and `others` (other
 agents, teammates, bots). Report them as two queues and name each `others` author. `mine` is
 the user's backlog. `others` is context: a recommendation may ask the user to review one of

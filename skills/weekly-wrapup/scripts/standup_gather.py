@@ -74,6 +74,8 @@ def gather(project: dict, since: datetime.datetime, me: str) -> dict:
         for sha in run(["git", "rev-list", "--first-parent", window, ref], path).split()
         if run(["gh", "api", f"repos/{repo}/commits/{sha}/pulls", "--jq", "length"]) == "0"
     ]
+    # Set in projects.json when the owner has accepted direct pushes to the default branch.
+    out["direct_pushes_accepted"] = bool(project.get("direct_pushes_accepted"))
     out["worktrees"] = run(["git", "worktree", "list", "--porcelain"], path).count("\nworktree ")
 
     # The issues endpoint returns pull requests too, and `since` matches on update
