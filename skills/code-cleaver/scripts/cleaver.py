@@ -306,48 +306,70 @@ def secrets(root):
 # id ("HIGH (fix before merge) · F3 — Leak", or "F9 — Typo" in a table cell). stamp() renumbers, so
 # that prefix is dropped from the title rather than repeated.
 TITLE_PREFIX = re.compile(r"^(?:\**(?:CRITICAL|HIGH|MEDIUM|LOW)\b[^·]*·\s*)?F\d+\**\s*[—–-]\s*", re.IGNORECASE)
+LEVELS = ("critical", "high", "medium", "low")
+# A level word opening a heading, or filling a table's Severity cell. The cell may be bold or carry
+# the action ("MEDIUM (fix when convenient)"), which a reviewer following the scale often writes.
+HEAD_LEVEL = re.compile(r"^\**\s*(CRITICAL|HIGH|MEDIUM|LOW)\b", re.IGNORECASE)
+ROW_LEVEL = re.compile(r"^\|[\s*_]*(CRITICAL|HIGH|MEDIUM|LOW)[\s*_]*(?:\([^)|]*\))?[\s*_]*\|", re.IGNORECASE)
+REPORT_ID = re.compile(r"\bF\d+\b")
 
 
 def stamp(report, out):
     """Give every finding in a multi-agent review report a stable id (F1, F2, ...)."""
     lines = open(report, encoding="utf-8").read().split("\n")
     blocks, index, n, section, cur = [], [], 0, None, None
+    named, kept, refuted = set(), set(), False
+
+    def title_of(text):
+        m = TITLE_PREFIX.match(text)
+        if m:
+            kept.add(REPORT_ID.search(m.group(0)).group(0))
+        return TITLE_PREFIX.sub("", text)
+
     for line in lines:
         if line.startswith("## "):
             title = line[3:].strip().lower()
-            section = ("critical" if title.startswith("critical") else
-                       "high" if title.startswith("high") else
-                       "table" if title.startswith("medium") else None)
+            section = next((s for s in LEVELS if title.startswith(s)), None)
+            refuted = title.startswith("refuted")
             cur = None
             continue
-        if section in ("critical", "high"):
-            if line.startswith("### "):
-                n += 1
-                cur = f"F{n}"
-                sev = section.upper()
-                title = TITLE_PREFIX.sub("", line[4:].strip())
-                blocks.append(f"\n### FINDING {cur} (reported {sev}): {title}")
-                index.append(f"{cur} {sev} {title}")
-            elif cur:
-                blocks.append(line)
-        elif section == "table":
-            m = re.match(r"^\|\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\|", line, re.IGNORECASE)
-            if m:
-                cells = [c.strip() for c in line.strip().strip("|").split("|")]
-                n += 1
-                sev = m.group(1).upper()
-                title = TITLE_PREFIX.sub("", cells[1]) if len(cells) > 1 else ""
-                blocks.append(
-                    f"\n### FINDING F{n} (reported {sev}): {title}\n"
-                    f"- Location: {cells[2] if len(cells) > 2 else ''}\n"
-                    f"- Raised by: {cells[3] if len(cells) > 3 else ''}\n"
-                    f"- Description: {' | '.join(cells[4:])}")
-                index.append(f"F{n} {sev} {title}")
+        if not refuted:
+            named.update(REPORT_ID.findall(line))
+        if not section:
+            continue
+        row = ROW_LEVEL.match(line)
+        if line.startswith("### "):
+            head = line[4:].strip()
+            m = HEAD_LEVEL.match(head)
+            n += 1
+            cur = f"F{n}"
+            sev = (m.group(1) if m else section).upper()
+            title = title_of(head)
+            blocks.append(f"\n### FINDING {cur} (reported {sev}): {title}")
+            index.append(f"{cur} {sev} {title}")
+        elif row and not cur:   # inside a heading finding, a table is part of its body
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            n += 1
+            sev = row.group(1).upper()
+            title = title_of(cells[1]) if len(cells) > 1 else ""
+            blocks.append(
+                f"\n### FINDING F{n} (reported {sev}): {title}\n"
+                f"- Location: {cells[2] if len(cells) > 2 else ''}\n"
+                f"- Raised by: {cells[3] if len(cells) > 3 else ''}\n"
+                f"- Description: {' | '.join(cells[4:])}")
+            index.append(f"F{n} {sev} {title}")
+        elif cur:
+            blocks.append(line)
     with open(out, "w", encoding="utf-8") as f:
         f.write(f"# Findings from {os.path.basename(report)}, with ids\n" + "\n".join(blocks) + "\n")
     print(f"{n} findings stamped -> {out}")
     print("\n".join(index))
-    return 0 if n else 1
+    lost = sorted(named - kept, key=lambda i: int(i[1:])) if kept else []
+    if lost:
+        print(f"stamp: MISMATCH. The report names {', '.join(lost)}, and no stamped finding carries "
+              "that id. Find each in the report and see why its heading or table row was not read; "
+              "a finding left out here is never fixed.")
+    return 0 if n and not lost else 1
 
 
 def section_without(text, heading):
@@ -542,6 +564,23 @@ def selftest():
         out = open(os.path.join(d, "f.md")).read()
         assert "F1 (reported CRITICAL): Leak\n" in out and "F2 (reported HIGH): Bug\n" in out, out
         assert "F3 (reported MEDIUM): Slow\n" in out, out
+        os.remove(os.path.join(d, "r.md"))
+        os.remove(os.path.join(d, "f.md"))
+        table = ("## Medium and Low Findings (fix when convenient / optional)\n"
+                 "| Severity | Title | Location | Reviewer(s) | D |\n|---|---|---|---|---|\n")
+        w("r.md", "# R\n## High Findings (fix before merge)\n### HIGH (fix before merge) · F1 — Bug\n- b\n"
+                  + table + "| MEDIUM (fix when convenient) | F2 — Slow | x:1 | CR | d |\n"
+                  "| **LOW** | F3 — Typo | y:2 | CR | e |\n"
+                  "## Low Findings (optional)\n### LOW (optional) · F4 — Nit\n- z\n## Coverage Report\n")
+        assert stamp(os.path.join(d, "r.md"), os.path.join(d, "f.md")) == 0   # action or bold in the cell
+        out = open(os.path.join(d, "f.md")).read()
+        assert out.count("### FINDING") == 4 and "F2 (reported MEDIUM): Slow\n" in out, out
+        assert "F3 (reported LOW): Typo\n" in out and "F4 (reported LOW): Nit\n" in out, out
+        os.remove(os.path.join(d, "r.md"))
+        os.remove(os.path.join(d, "f.md"))
+        w("r.md", "# R\n## High Findings (fix before merge)\n### HIGH (fix before merge) · F1 — Bug\n- b\n"
+                  + table + "- **LOW (optional) · F2** — Typo\n## Coverage Report\nF1 was checked.\n")
+        assert stamp(os.path.join(d, "r.md"), os.path.join(d, "f.md")) == 1   # F2 is in a shape stamp cannot read
         os.remove(os.path.join(d, "r.md"))
         os.remove(os.path.join(d, "f.md"))
         run("commit", "-q", "-m", "x", "--no-verify")
