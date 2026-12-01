@@ -51,7 +51,7 @@ def by_author(rows: list[dict], me: str) -> dict:
     }
 
 
-def gather(project: dict, since: datetime.datetime, me: str) -> dict:
+def gather(project: dict, since: datetime.datetime, me: str, aliases: dict) -> dict:
     path, repo = project["path"], project["remote"]
     out: dict = {"name": project["name"], "repo": repo}
     since_utc = since.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -64,10 +64,14 @@ def gather(project: dict, since: datetime.datetime, me: str) -> dict:
     window = f"--since={since.isoformat()}"
 
     out["commits"] = int(run(["git", "rev-list", "--count", "--no-merges", window, ref], path))
+    def author(sha: str) -> str:
+        name = run(["git", "show", "-s", "--format=%an", sha], path)
+        return aliases.get(name, name)
+
     out["no_pr_commits"] = [
         {
             "sha": sha[:8],
-            "author": run(["git", "show", "-s", "--format=%an", sha], path),
+            "author": author(sha),
             "date": run(["git", "show", "-s", "--format=%cI", sha], path),
             "subject": run(["git", "show", "-s", "--format=%s", sha], path),
         }
@@ -125,12 +129,16 @@ def main() -> int:
     since = parse_time(args.since)
     if since.tzinfo is None:
         ap.error("--since needs a UTC offset, e.g. 2026-11-22T18:21:27-08:00")
-    projects = json.load(open(args.projects))["projects"]
+    config = json.load(open(args.projects))
+    projects = config["projects"]
+    # Git author names that belong to someone else, e.g. a teammate committing
+    # from a tool signed in to the user's account: {"git author name": "real person"}.
+    aliases = config.get("author_aliases", {})
     me = run(["gh", "api", "user", "--jq", ".login"])
 
     for project in projects:
         try:
-            row = gather(project, since, me)
+            row = gather(project, since, me, aliases)
         except Exception as exc:  # one bad repo must not hide the other fifteen
             row = {"name": project.get("name"), "error": f"{type(exc).__name__}: {exc}"}
         print(json.dumps(row), flush=True)
