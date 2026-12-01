@@ -28,12 +28,16 @@ CODE_EXT = {
 }
 # Build files are platform, not product code: they go to the platform slice by file count.
 BUILD_RE = re.compile(r"(^|/)((build|settings)\.gradle(\.kts)?|Package\.swift)$|^setup\.py$")
+# A file wrongly counted as a test is left out of every slice and nothing reports it, while a test
+# wrongly counted as code only costs a row in the plan. So a doubtful path is code: `spec` and
+# `fixtures` directories are not test directories by name alone, and nothing under a main source
+# root is a test (MAIN_RE), whatever the file is called.
 TEST_RE = re.compile(
-    r"(^|/)(tests?|__tests__|spec|specs|integration_test|androidTest|testFixtures|e2e|testdata"
-    r"|fixtures)(/|$)"
+    r"(^|/)(tests?|__tests__|integration_test|androidTest|testFixtures|e2e|testdata)(/|$)"
     r"|(_test|\.test|\.spec|_spec)\.[a-z]+$|(^|/)(test_[^/]+|conftest)\.py$"
     r"|Tests?\.(kt|java|swift|cs)$"
 )
+MAIN_RE = re.compile(r"(^|/)src/main/")
 GENERATED_RE = re.compile(
     r"(^|/)(vendor|third_party|node_modules|generated|\.dart_tool|Pods)(/|$)"
     r"|\.(g|freezed|gr|mocks)\.dart$|\.pb\.(go|dart)$|_pb2(_grpc)?\.py$|\.min\.(js|css)$"
@@ -108,6 +112,10 @@ def has_shebang(path):
         return False
 
 
+def is_test(path):
+    return bool(TEST_RE.search(path)) and not MAIN_RE.search(path)
+
+
 def classify(path, root):
     """Return 'code', 'test', 'generated' or 'other' for one tracked path."""
     ext = os.path.splitext(path)[1].lower()
@@ -116,7 +124,7 @@ def classify(path, root):
         return "other"
     if GENERATED_RE.search(path):
         return "generated"
-    if TEST_RE.search(path):
+    if is_test(path):
         return "test"
     return "code"
 
@@ -329,7 +337,7 @@ def secrets(root):
     for kind, (flag, pat) in SECRET_PATTERNS.items():
         r = git(root, "grep", "-n", "-I", flag, "-e", pat)
         hits = [":".join(l.split(":", 2)[:2]) for l in r.stdout.splitlines() if l.count(":") >= 2]
-        hits = [h + (" (test file)" if TEST_RE.search(h.rsplit(":", 1)[0]) else "") for h in hits]
+        hits = [h + (" (test file)" if is_test(h.rsplit(":", 1)[0]) else "") for h in hits]
         hits.sort(key=lambda h: h.endswith("(test file)"))
         for h in hits[:20]:
             found = True
@@ -649,6 +657,13 @@ def selftest():
         assert [u["path"] for u in m["units"] if u["over_budget"]] == ["src/pay"]
         assert measure(d, 0)["budget"] == 1500
         assert [u["path"] for u in measure(d, 50, only="src/pay")["units"]] == ["src/pay"]
+        # A doubtful path counts as code: verify then asks for a row, where a test is passed over.
+        for p in ("app/spec/model.py", "svc/fixtures/loader.py", "app/src/main/kotlin/ABTest.kt",
+                  "app/src/main/java/com/x/test/Probe.java"):
+            assert classify(p, d) == "code", p
+        for p in ("spec/models/user_spec.rb", "web/a.spec.ts", "app/src/test/kotlin/PayTest.kt",
+                  "Tests/AppTests/PayTests.swift", "tests/fixtures/data.py", "e2e/login.ts"):
+            assert classify(p, d) == "test", p
 
         w("r.md", "# R\n## Critical Findings\n### Leak\n- a\n## High Findings\n### Bug\n- b\n"
                   "## Medium and Low Findings\n| Severity | Title | Location | Reviewer(s) | D |\n"

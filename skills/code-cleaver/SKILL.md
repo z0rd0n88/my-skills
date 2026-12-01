@@ -116,6 +116,8 @@ run the SHA in the plan header.
    the shallowest directories whose code fits a line budget it picks from the repo's size.
    It counts code by file extension, so markup, workflows and container files land in
    `other` and go to the platform slice.
+   Tests are left out of the units. Read `test files by location` in its output: a location
+   that holds product code gets a slice row in stage 3 all the same.
 2. `python3 $C overlap --root <worktree> --units <scratch>/units.json` for the open PRs
    that change files in each unit. `UNKNOWN` is a valid result: every In flight cell then
    reads `unknown`.
