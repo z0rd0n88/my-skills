@@ -105,6 +105,11 @@ branch without a PR. Report that row's no-PR count in the standup table as infor
 spec requirement, and do not recommend branch protection for it. Every other project's no-PR
 commits are still findings.
 
+**Author aliases.** `projects.json` may carry a top-level `author_aliases` map from a git
+author name to the person who really made those commits, for a teammate who commits from a tool
+signed in to the user's account. The script applies it to every no-PR commit's `author`, so
+attribute those commits to the mapped person and never to the user.
+
 **Mine and others.** Every PR list comes split into `mine` (the `gh` user) and `others` (other
 agents, teammates, bots). Report them as two queues and name each `others` author. `mine` is
 the user's backlog. `others` is context: a recommendation may ask the user to review one of
