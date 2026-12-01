@@ -51,7 +51,7 @@ doesn't need.
 |------|-----|
 | New product, business direction, or research angle | `think-time:idea-nebula` |
 | Scope or design a feature | `addyosmani-interview-me` (vague ask) → `addyosmani-spec-driven-development` |
-| Attack an existing plan or proposal | `grill-with-docs` (user-run only: ask the user to invoke it) |
+| Attack an existing plan or proposal | `mattpocock-grilling` |
 
 ## Rules
 

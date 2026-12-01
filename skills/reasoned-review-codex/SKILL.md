@@ -26,8 +26,7 @@ reasoned-review-codex <path|file path|spec paths...|pr number-or-url> [--lenses 
 
 Prints the report without editing source, saving a report, posting a PR
 comment, committing, or pushing. Requires `multi-agent-review-codex` and
-native Codex subagent tools. Findings remain unapplied; the next workflow is
-`finding-fixer-codex`, when available and requested.
+native Codex subagent tools. Findings remain unapplied.
 
 ## Purpose and dependency
 
@@ -108,10 +107,8 @@ them to the dependency.
    mark its coverage INCOMPLETE; never present a missing lens as a clean
    result. State that findings remain unapplied and name the merge risk for
    every CRITICAL and HIGH, for example: `1 CRITICAL, 2 HIGH unapplied —
-   merging now ships them`. End with `finding-fixer-codex` as the next action
-   when findings need work; recommend it without invoking it. If that skill
-   is unavailable, state that and leave the findings for an authorized
-   writer. If there are no findings, say no fixes are pending.
+   merging now ships them`. When findings need work, leave them for an
+   authorized writer. If there are no findings, say no fixes are pending.
 
 ## Reasoning stance
 
