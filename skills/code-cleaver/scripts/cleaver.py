@@ -48,11 +48,22 @@ SECRET_PATTERNS = {
     "Google API key": ("-E", r"AIza[0-9A-Za-z_-]{35}"),
     "JWT": ("-E", r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     "Telegram bot token": ("-E", r"[0-9]{8,10}:[A-Za-z0-9_-]{35}"),
+    "OpenAI or Anthropic API key": ("-E", r"(^|[^A-Za-z0-9_-])sk-(ant-|proj-|svcacct-)?[A-Za-z0-9_-]{32,}"),
+    "Discord bot token": (
+        "-E", r"(^|[^A-Za-z0-9_-])[MNO][A-Za-z0-9_-]{23,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"),
+    "64-byte array (Solana keypair shape)": (
+        "-E", r"\[[[:space:]]*([0-9]{1,3}[[:space:]]*,[[:space:]]*){63}[0-9]{1,3}[[:space:]]*\]"),
+    "password in a URL": ("-E", r"[a-z][a-z0-9+.-]*://[^/[:space:]:@\"']+:[^/[:space:]@\"'${<]{6,}@"),
     "hard-coded credential assignment": (
         "-iE", r"(api[_-]?key|secret|(auth|access|bearer|bot|api|refresh)[_-]?token|passw(or)?d|private[_-]?key|mnemonic)[a-z_]*[\"']?"
                r"([[:space:]]*:[[:space:]]*|[^=]{0,20}=[[:space:]]*)[\"'][A-Za-z0-9_/+=:.-]{20,}[\"']"),
     "64-hex key assignment": (
         "-iE", r"(key|secret|seed)[a-z_]*[\"']?[^=:]{0,20}[:=][[:space:]]*[\"']?(0x)?[0-9a-f]{64}"),
+    # No quotes, as in YAML or a shell export. The value class leaves out "_" and ".", so a
+    # variable or attribute name on the right-hand side is not a lead.
+    "unquoted credential assignment": (
+        "-iE", r"(api[_-]?key|secret|(auth|access|bearer|bot|api|refresh)[_-]?token|passw(or)?d|private[_-]?key)[a-z_]*[\"']?"
+               r"[[:space:]]*[:=][[:space:]]*[A-Za-z0-9/+=-]{20,}[[:space:]]*$"),
 }
 KEY_FILE_RE = re.compile(
     r"(^|/)(\.env(\..+)?|id_(rsa|ed25519|ecdsa)|google-services\.json|GoogleService-Info\.plist)$"
@@ -235,20 +246,55 @@ def print_measure(m):
               f"{u['ext']} | {'; '.join(note)} |")
 
 
-def overlap(root, units):
-    """Map each unit to the open PRs that change files inside it."""
-    root = toplevel(root)
+def rest_list(root, path):
+    """Every page of a GitHub REST list, or None when gh fails."""
+    items, page = [], 1
+    while True:
+        r = subprocess.run(["gh", "api", f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}"],
+                           capture_output=True, text=True, cwd=root)
+        if r.returncode != 0:
+            return None
+        batch = json.loads(r.stdout or "[]")
+        items += batch
+        if len(batch) < 100:
+            return items
+        page += 1
+
+
+def open_prs(root):
+    """Open PRs and the files each changes, as (prs, None), or (None, what gh said) on failure.
+
+    gh pr list reads GraphQL, which some sessions refuse, so a failure falls back to the REST API.
+    REST pages the file list, so those PRs are marked complete."""
     r = subprocess.run(
         ["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
          "number,isDraft,headRefName,files"], capture_output=True, text=True, cwd=root)
-    if r.returncode != 0:
-        said = (r.stderr.strip().splitlines() or ["no output"])[0]
+    if r.returncode == 0:
+        return json.loads(r.stdout or "[]"), None
+    said = (r.stderr.strip().splitlines() or ["no output"])[0]
+    pulls = rest_list(root, "repos/{owner}/{repo}/pulls?state=open")
+    if pulls is None:
+        return None, said
+    prs = []
+    for p in pulls[:200]:
+        files = rest_list(root, f"repos/{{owner}}/{{repo}}/pulls/{p['number']}/files")
+        if files is None:
+            return None, said
+        prs.append({"number": p["number"], "isDraft": p.get("draft"), "complete": True,
+                    "files": [{"path": f["filename"]} for f in files]})
+    return prs, None
+
+
+def overlap(root, units):
+    """Map each unit to the open PRs that change files inside it."""
+    root = toplevel(root)
+    prs, said = open_prs(root)
+    if prs is None:
         print(f"overlap: UNKNOWN. gh pr list failed, and gh said: {said}")
         print("Write `unknown` in every In flight cell. Do not substitute a guess.")
         return 0
-    prs = json.loads(r.stdout or "[]")
     print(f"open PRs: {len(prs)}")
-    capped = [p["number"] for p in prs if len(p.get("files") or []) >= 100]
+    capped = [p["number"] for p in prs if len(p.get("files") or []) >= 100 and not p.get("complete")]
     if capped:
         print("file list may be cut at 100 for: " + ", ".join(f"#{n}" for n in capped)
               + " (check these with gh pr diff <n> --name-only)")
@@ -511,6 +557,65 @@ def verify(worktree, plan, audit_dir, frozen, stage="plan", only=None):
     return 1 if fail else 0
 
 
+def selftest_secrets_and_overlap():
+    import contextlib
+    import io
+
+    def said(fn, *a):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            fn(*a)
+        return buf.getvalue()
+
+    with tempfile.TemporaryDirectory() as d:
+        d = os.path.realpath(d)
+
+        def w(rel, body):
+            p = os.path.join(d, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").write(body)
+        subprocess.run(["git", "-C", d, "init", "-q"], capture_output=True, check=True)
+        # Each value is built here, so this file holds no secret-shaped string itself.
+        fakes = {
+            "OpenAI or Anthropic API key": ("llm.py", 'c = Client("sk-' + "proj-" + "a" * 40 + '")'),
+            "Discord bot token": ("bot.txt", "M" + "T" * 23 + "." + "Gab_cd" + "." + "x" * 38),
+            "64-byte array (Solana keypair shape)": ("id.json", "[" + ",".join(["12"] * 64) + "]"),
+            "password in a URL": ("db.py", 'DB = "postgres://app:' + "hunter2hunter2" + '@db.internal/x"'),
+            "unquoted credential assignment": ("ci.yml", "password: " + "Ab3" * 10),
+        }
+        for rel, body in fakes.values():
+            w(rel, body + "\n")
+        w("ok.yml", "token: ${{ secrets.DEPLOY }}\npassword: os.environ.get('P')\n"
+                    "url: postgres://${DB_USER}:${DB_PASSWORD}@db/x\nrisk-and-compliance-framework-overview-v2\n")
+        subprocess.run(["git", "-C", d, "add", "-A"], capture_output=True, check=True)
+        out = said(secrets, d)
+        for kind, (rel, body) in fakes.items():
+            assert f"{kind}: {rel}:1" in out, (kind, out)
+            assert body not in out, kind                  # a matched value is never printed
+        assert "ok.yml" not in out, out                   # references and templates are not leads
+
+        # gh pr list needs GraphQL; where that is refused, overlap reads the REST API instead.
+        fake = os.path.join(d, "fakebin", "gh")
+        w("fakebin/gh", "#!/usr/bin/env python3\nimport json, sys\na = sys.argv[1:]\n"
+          "if a[0] != 'api':\n    sys.exit('HTTP 403: GraphQL is not available')\n"
+          "page = int(a[1].rsplit('page=', 1)[1])\n"
+          "if '/files' in a[1]:\n"
+          "    names = ['src/pay/a.py'] + ['docs/%d.md' % i for i in range(100)]\n"
+          "    print(json.dumps([{'filename': n} for n in names[(page - 1) * 100:page * 100]]))\n"
+          "else:\n    print(json.dumps([{'number': 7, 'draft': True}] if page == 1 else []))\n")
+        os.chmod(fake, 0o755)
+        units = [{"path": "src/pay", "kind": "dir"}, {"path": "docs", "kind": "dir"}]
+        path = os.environ["PATH"]
+        os.environ["PATH"] = os.path.dirname(fake) + os.pathsep + path
+        try:
+            out = said(overlap, d, units)
+        finally:
+            os.environ["PATH"] = path
+        assert "open PRs: 1" in out and "| `src/pay` | #7 draft (1) |" in out, out
+        assert "| `docs` | #7 draft (100) |" in out, out   # the file list is read past one page
+        assert "may be cut at 100" not in out, out
+
+
 def selftest():
     with tempfile.TemporaryDirectory() as d:
         d = os.path.realpath(d)
@@ -613,6 +718,7 @@ def selftest():
         assert verify(*args) == 0
         w("src/main.py", "edited\n")
         assert verify(*args) == 1                         # tracked file changed
+    selftest_secrets_and_overlap()
     print("selftest: PASS")
     return 0
 
