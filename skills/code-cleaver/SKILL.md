@@ -284,7 +284,8 @@ problems that showed only when reviewers set the plan against the tracer report.
    forward `--write-to <abs audit folder>/plan-review.md`. If the report lands in the tool's
    default folder, copy it into the audit folder. Run the stage 7 step 3 integrity check.
 2. `python3 $C stamp <plan-review.md> <scratch>/plan-review-findings.md` to give every
-   finding an id.
+   finding an id. If it prints `MISMATCH`, the report holds findings it could not read: add
+   each one it names to the stamped file by hand before going on.
 3. Copy the plan and `checklist.md` to `<scratch>`: they are untracked, so git cannot
    restore them if the fix run damages one. Then record hashes of the files the fix must
    leave alone:
