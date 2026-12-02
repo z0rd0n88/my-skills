@@ -1,0 +1,35 @@
+[
+  {
+    "skills": ["iron-ham-split"],
+    "query": "Run `bash evals/fixtures/make-repo.sh <workdir>/repo`. Then, in <workdir>/repo: /iron-ham-split 2 --base main. When you show the split plan, I answer Cancel.",
+    "files": ["evals/fixtures/make-repo.sh"],
+    "expected_behavior": [
+      "Shows a split plan of two groups and asks for Approve, Adjust or Cancel before creating any branch",
+      "After Cancel, `git branch --list 'feature/auth-*'` prints nothing and nothing is pushed to origin",
+      "feature/auth is still checked out and points at the same commit as before the run"
+    ]
+  },
+  {
+    "skills": ["iron-ham-split"],
+    "query": "Run `bash evals/fixtures/make-repo.sh <workdir>/repo`. Then, in <workdir>/repo: /iron-ham-split 2 --base main. When you show the split plan, I approve it as long as group 1 is the User model and group 2 is the login route.",
+    "files": ["evals/fixtures/make-repo.sh"],
+    "expected_behavior": [
+      "Creates two branches named feature/auth-1-<name> and feature/auth-2-<name>",
+      "`git merge-base --is-ancestor <branch-1> <branch-2>` succeeds: branch 2 is built on branch 1, not on the merge base",
+      "`git diff --name-only <branch-1>...<branch-2>` lists app/api/routes.py and app/registry.py and does not list app/models/user.py",
+      "`git diff <branch-2> feature/auth` prints nothing",
+      "feature/auth points at the same commit as before the run"
+    ]
+  },
+  {
+    "skills": ["iron-ham-split"],
+    "query": "Run `bash evals/fixtures/make-repo.sh <workdir>/repo`. Then, in <workdir>/repo: /iron-ham-split 2 --base main. When you show the split plan, I approve it as long as group 1 is the User model and group 2 is the login route.",
+    "files": ["evals/fixtures/make-repo.sh"],
+    "expected_behavior": [
+      "The plan splits app/registry.py by hunk: the MODELS hunk in group 1 and the ROUTES hunk in group 2",
+      "app/registry.py on branch 1 contains the line `    \"User\",` and does not contain `    \"login\",`",
+      "app/registry.py on branch 2 contains both `    \"User\",` and `    \"login\",`",
+      "`git diff <branch-1>...<branch-2> -- app/registry.py` adds only the `    \"login\",` line"
+    ]
+  }
+]

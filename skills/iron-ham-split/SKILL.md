@@ -1,7 +1,8 @@
 ---
 name: iron-ham-split
-description: Split a large branch into N stacked logical branches with hunk-level granularity
+description: Split a large branch into N stacked logical branches with hunk-level granularity. Use when a branch is too large to review as one PR, or when asked to split it into stacked PRs.
 argument-hint: "[N] [--base <branch>] [--no-draft]"
+disable-model-invocation: true
 allowed-tools: Bash, Read, AskUserQuestion
 ---
 
@@ -15,7 +16,7 @@ You are executing the `/split` skill. Your job is to take the current branch's d
 
 ## Phase 0: Parse Arguments
 
-The skill runner populates `$ARGUMENTS` with everything after `/split`.
+The skill runner populates `\$ARGUMENTS` with everything after `/split`.
 
 Extract from `$ARGUMENTS`:
 - **N** (optional integer, >= 2): Number of groups to split into. If omitted, you decide based on analysis. If N < 2, abort — splitting into fewer than 2 groups is a no-op.
