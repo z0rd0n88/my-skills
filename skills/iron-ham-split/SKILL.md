@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, AskUserQuestion
 
 # Split Branch into Stacked Logical Branches
 
-You are executing the `/split` skill. Your job is to take the current branch's diff against a base branch, intelligently group changes into N logical units (with hunk-level granularity), and create stacked branches — each building on the previous — ready for separate PRs.
+You are executing the `/iron-ham-split` skill. Your job is to take the current branch's diff against a base branch, intelligently group changes into N logical units (with hunk-level granularity), and create stacked branches — each building on the previous — ready for separate PRs.
 
 **CRITICAL: Follow these phases exactly. Do NOT skip Phase 4 (user approval).**
 
@@ -16,7 +16,7 @@ You are executing the `/split` skill. Your job is to take the current branch's d
 
 ## Phase 0: Parse Arguments
 
-The skill runner populates `\$ARGUMENTS` with everything after `/split`.
+The skill runner populates `\$ARGUMENTS` with everything after `/iron-ham-split`.
 
 Extract from `$ARGUMENTS`:
 - **N** (optional integer, >= 2): Number of groups to split into. If omitted, you decide based on analysis. If N < 2, abort — splitting into fewer than 2 groups is a no-op.
@@ -24,10 +24,10 @@ Extract from `$ARGUMENTS`:
 - **--no-draft** (optional flag): If present, create PRs as ready for review. Default: PRs are created as drafts.
 
 Examples:
-- `/split 3` → N=3, base=auto, draft PRs
-- `/split --base develop` → N=auto, base=develop, draft PRs
-- `/split 4 --base main` → N=4, base=main, draft PRs
-- `/split 2 --no-draft` → N=2, base=auto, ready-for-review PRs
+- `/iron-ham-split 3` → N=3, base=auto, draft PRs
+- `/iron-ham-split --base develop` → N=auto, base=develop, draft PRs
+- `/iron-ham-split 4 --base main` → N=4, base=main, draft PRs
+- `/iron-ham-split 2 --no-draft` → N=2, base=auto, ready-for-review PRs
 
 ---
 
@@ -46,6 +46,7 @@ git ls-files --others --exclude-standard
 
 # 3. Get current branch name (fails in detached HEAD)
 CURRENT_BRANCH=$(git symbolic-ref --short HEAD)
+ORIGINAL_BRANCH="$CURRENT_BRANCH"   # the branch being split; Phases 5-6 read this name
 # If this fails: "You are in detached HEAD state. Please checkout a named branch first."
 
 # 4. Detect base branch (if not provided)
@@ -259,6 +260,7 @@ The `--hunks` flag takes a comma-separated list of 0-based hunk indices to apply
 
 Verify the final stacked branch matches the original:
 ```bash
+LAST_BRANCH="<branch N's name>"
 git diff "$LAST_BRANCH" "$ORIGINAL_BRANCH" --stat
 ```
 If this shows differences, something went wrong during reconstruction. Warn the user and print rollback guidance.
