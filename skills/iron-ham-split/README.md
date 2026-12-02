@@ -1,4 +1,4 @@
-> **Source:** copied from [Iron-Ham/split](https://github.com/Iron-Ham/split) at commit 5eec1a6. Renamed `iron-ham-split`. License: MIT (see `LICENSES/iron-ham-split.txt`).
+> **Source:** copied from [Iron-Ham/split](https://github.com/Iron-Ham/split) at commit 5eec1a6. Renamed `iron-ham-split`. License: MIT (see `LICENSES/iron-ham-split.txt`). One local change: Phase 5 creates branch K from branch K-1 instead of from the merge base, so each stacked PR's diff shows only its own group.
 
 # split
 
