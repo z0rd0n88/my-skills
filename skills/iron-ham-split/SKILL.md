@@ -192,7 +192,7 @@ If the user adjusts, revise the plan and ask again. If the user cancels, stop im
 **Important rules:**
 - NEVER modify the original branch
 - Track all created branches for rollback messaging
-- Each branch is based on the merge base, with cumulative changes applied
+- Branch 1 starts from the merge base; branch K (K ≥ 2) starts from branch K-1's head and adds only group K's changes. Never start a later branch from the merge base
 
 ### Setup:
 
@@ -204,13 +204,16 @@ SPLIT_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/split-XXXXXXXX")
 ### Execution algorithm:
 
 ```
+PREV="$MERGE_BASE"
 For each group K (1 to N):
-  1. Start from merge base:
-     git checkout -b "$BRANCH_NAME" "$MERGE_BASE"
+  1. Start from the previous branch (the merge base for K = 1):
+     git checkout -b "$BRANCH_NAME" "$PREV"
      # If this fails (e.g., branch already exists), abort with rollback guidance.
 
-  2. For each file in groups 1..K (cumulative):
+  2. For each file in group K only:
      Apply changes based on type (see table below)
+     # Files from groups 1..K-1 are already on this branch; do not re-apply them.
+     # Partial-hunk files: --hunks is still the CUMULATIVE list (see below).
      # Check exit code after EVERY git checkout / git rm / python3 command.
      # On any failure, abort and print rollback guidance.
 
@@ -218,6 +221,8 @@ For each group K (1 to N):
      git add <file1> <file2> ...   # explicit files only, NOT git add -A
      git commit -m "$COMMIT_MESSAGE"
      # Use conventional commit format (e.g., "feat: ...", "refactor: ...")
+
+  4. PREV="$BRANCH_NAME"
 ```
 
 **Error checking is mandatory.** After every git or python3 command, verify it succeeded. If any step fails, immediately jump to the On Failure section below.
@@ -246,7 +251,7 @@ git show "$MERGE_BASE:$FILE_PATH" > "$SPLIT_TMPDIR/base_file" || { echo "Error: 
 # Get the diff for this file
 git diff "$MERGE_BASE".."$ORIGINAL_BRANCH" -- "$FILE_PATH" > "$SPLIT_TMPDIR/file_diff" || { echo "Error: ..."; exit 1; }
 
-# Reconstruct with hunks from groups 1..K
+# Pass this file's hunks from groups 1..K (cumulative), not group K alone
 python3 "$SPLIT_SCRIPT" reconstruct \
   --base-file "$SPLIT_TMPDIR/base_file" \
   --diff-file "$SPLIT_TMPDIR/file_diff" \
@@ -264,6 +269,13 @@ LAST_BRANCH="<branch N's name>"
 git diff "$LAST_BRANCH" "$ORIGINAL_BRANCH" --stat
 ```
 If this shows differences, something went wrong during reconstruction. Warn the user and print rollback guidance.
+
+Verify each branch K (K ≥ 2) stacks on branch K-1 and adds only group K. For each K, set `PREV` to branch K-1's name and `BRANCH_NAME` to branch K's name, then:
+```bash
+git merge-base --is-ancestor "$PREV" "$BRANCH_NAME"   # must succeed
+git diff --name-only "$PREV"..."$BRANCH_NAME"          # must list group K's files only
+```
+If either check fails, the stack is wrong. Warn the user and print rollback guidance.
 
 Return to the original branch:
 ```bash
@@ -372,10 +384,10 @@ Original branch `$ORIGINAL_BRANCH` is unchanged.
 
 ## Reminders
 
-- **NEVER modify the original branch.** All work happens on new branches created from the merge base.
+- **NEVER modify the original branch.** All work happens on new branches stacked on the merge base.
 - **ALWAYS wait for user approval in Phase 4.** Never skip ahead.
 - **ALWAYS check exit codes** after every git and python3 command. Abort on failure.
-- **Cumulative stacking:** Branch K contains changes from groups 1 through K.
+- **Cumulative stacking:** Branch K is created from branch K-1 and commits only group K's changes, so PR K's diff shows group K alone.
 - **Hunk indices are 0-based** in split_diff.py.
 - **Use explicit file staging** (`git add <files>`) — never `git add -A`.
 - **Use conventional commit format** for commit messages (e.g., `feat:`, `fix:`, `refactor:`).
