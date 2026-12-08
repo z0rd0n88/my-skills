@@ -3,6 +3,7 @@ name: spec-tacular
 description: "User-invoked only; never auto-trigger. Code-grounded engineering spec through gated phases: recon, blueprint-approval gate, draft with decision records and per-phase acceptance criteria."
 argument-hint: "<concept or feature idea...>"
 disable-model-invocation: true
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/check-spec.py" *)
 ---
 
 # Spec-tacular
@@ -279,26 +280,35 @@ confirm the claimed fix landed *there* and not in a sibling. A fix recorded as
 applied is a claim like any other. This runs before the reviewer, not instead
 of it.
 
-- `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
+**Run the checker first:**
+`python3 "${CLAUDE_SKILL_DIR}/scripts/check-spec.py" <spec>`. It covers every
+bullet below marked *(script)*, and part of those marked *(script, partly)*.
+Fix each `FAIL` and run it again until there are none. Give each `REVIEW` line
+a disposition, the same way as a placeholder hit. It exits 1 while any `FAIL`
+remains. The unmarked bullets need a read; the script cannot judge them.
+
+- *(script)* `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
   every hit: a real placeholder to fill, a template token to remove, or a
   legitimate literal to keep (a generic like `Promise<void>`, an example
   payload like `{"error": "..."}`). Only the first two require action; state
   which each hit is.
-- **Semantic placeholders too**, which no grep catches: "add appropriate error
-  handling", "handle edge cases", "similar to Phase N", "decide during
-  implementation". Each is a decision deferred to someone who cannot ask you.
-- **Name and type consistency.** Every symbol a later phase `Consumes` matches
-  what an earlier phase `Produces`, exactly. A function defined as
+- *(script, partly)* **Semantic placeholders too**. The script flags the
+  common phrasings; read for the rest: "add appropriate error handling",
+  "handle edge cases", "similar to Phase N", "decide during implementation".
+  Each is a decision deferred to someone who cannot ask you.
+- *(script, partly: backticked `Consumes` names)* **Name and type
+  consistency.** Every symbol a later phase `Consumes` matches what an earlier
+  phase `Produces`, exactly. A function defined as
   `clear_layers()` in Phase 3 and called as `clearFullLayers()` in Phase 7 is a
   bug you shipped in the spec.
 - **Nothing referenced but undefined.** Every type, function, and config key
   named in a phase appears in the file manifest or an earlier phase's
   `Produces`.
-- Every `FR-<n>` (or `D<n>` in a change spec) appears in at least one
+- *(script)* Every `FR-<n>` (or `D<n>` in a change spec) appears in at least one
   acceptance criterion, and every file in the manifest appears in exactly one
   owning phase — the sanctioned exception being entries an
   expand → migrate → contract or prefactor phase group explicitly shares.
-- **Both directions.** Every `AC-<phase>.<n>` cites at least one FR or `D<n>` —
+- *(script)* **Both directions.** Every `AC-<phase>.<n>` cites at least one FR or `D<n>` —
   an orphan criterion is scope creep or a goal dressed as a check.
 - **No phase contradicts a global constraint.** Read each phase's Files,
   Interfaces, and criteria against the Global Constraints block; symbols are
@@ -307,8 +317,8 @@ of it.
 - Every DR's accepted negative consequence appears as a row in the Risks table.
 - Every `AC-<phase>.<n>` is a check someone can run, phrased so it can come back
   PASS or FAIL — not a feeling, not "works correctly".
-- Every `DR-<n>` names at least one rejected alternative.
-- No implementation phase exceeds ~5 acceptance criteria or ~10 files (split it
+- *(script)* Every `DR-<n>` names at least one rejected alternative.
+- *(script)* No implementation phase exceeds ~5 acceptance criteria or ~10 files (split it
   if it does — `baton-runner` will otherwise re-split it, guessing at the
   seams).
 - Every implementation phase carries at least one negative-path criterion —
@@ -317,16 +327,16 @@ of it.
 - The traceability matrix restates each criterion's text, keeping the matrix
   self-contained if a consumer lifts it (the canonical extracted unit is the
   acceptance-criteria block).
-- Every phase carries a one-sentence Outcome and explicit non-goals — with the
+- *(script)* Every phase carries a one-sentence Outcome and explicit non-goals — with the
   criteria themselves, the three hard requirements `baton-runner` grades on.
-- Every `WAIVED` open question names the phases it gates, and each gated phase
+- *(script)* Every `WAIVED` open question names the phases it gates, and each gated phase
   carries a matching `Gated on: Q-<n>` line.
-- **Ledger closed.** Every row in §0 is `confirmed` or `corrected`, and its
+- *(script)* **Ledger closed.** Every row in §0 is `confirmed` or `corrected`, and its
   Basis is a `path:line` or a user statement, never "inferred". A row nobody
   could settle becomes an Open Question. Every Decision row that is a real fork
   points to its `DR-<n>`.
 - Every dependency carries a version you verified.
-- **Open Questions is empty** — see below.
+- *(script)* **Open Questions is empty** — see below.
 
 ### Phase 4b — Adversarial read
 
@@ -386,7 +396,9 @@ a one-screen **Build Plan** section to the spec, following
   checkpoint criteria that gate wave 2.
 
 The Build Plan adds no requirement or decision. If drawing the waves shows that
-§7 is wrong, fix §7 and re-run Phase 4's checks.
+§7 is wrong, fix §7 and re-run Phase 4's checks. Run `check-spec.py` again once
+the plan is in: it fails a buildable phase with no wave or no Routing row, and a
+gated phase placed in a wave.
 
 ### Handoff
 
@@ -409,7 +421,8 @@ it. See [`references/handoff-contract.md`](references/handoff-contract.md).
 - [ ] Phase 3: every major decision has reasoning + rejected alternatives
 - [ ] Phase 3: every phase has `Consumes`/`Produces` with exact signatures
 - [ ] Phase 3: per-phase `AC-<phase>.<n>` criteria; every FR mapped
-- [ ] Phase 4: verification commands run, results stated
+- [ ] Phase 4: `check-spec.py` exits 0, every `REVIEW` line dispositioned,
+      and the unmarked checks done by reading
 - [ ] Phase 4: names and types consistent across phase boundaries
 - [ ] Phase 4: every phase has ≥1 negative-path criterion
 - [ ] Phase 4b: adversarial read dispatched after the checks passed, its seven
