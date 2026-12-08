@@ -57,6 +57,8 @@ NEGATIVE_HINT = re.compile(
     r"invalid|raises?|throws?|unchanged|without)\b",
     re.IGNORECASE,
 )
+# baton-runner re-splits a phase past these, guessing at the seams
+# (references/handoff-contract.md, "Phase sizing").
 MAX_AC = 5
 MAX_FILES = 10
 

@@ -3,7 +3,6 @@ name: spec-tacular
 description: "User-invoked only; never auto-trigger. Code-grounded engineering spec through gated phases: recon, blueprint-approval gate, draft with decision records and per-phase acceptance criteria."
 argument-hint: "<concept or feature idea...>"
 disable-model-invocation: true
-allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/check-spec.py" *)
 ---
 
 # Spec-tacular
@@ -271,6 +270,37 @@ This is the second hard stop. A failed check does not downgrade the spec to
 restatement — you fix and re-run Phase 4; a decision-shaped failure goes back
 to the user.
 
+### Unanswered questions block the handoff
+
+If Open Questions is non-empty, **the spec is not done and you do not present it
+as done.** Stop and put the questions to the user — each one with what it
+blocks, your recommendation, and the option set (Ground rule 4). Then loop:
+answer lands → fold it into the spec → re-run Phase 4.
+
+**Stated impossibility is an Open Question.** Any sentence asserting a
+verification could not be performed — "no undocumented endpoint was probed, and
+none could be without live credentials" — blocks the handoff until it names the
+concrete cost of attempting it: which request, which credential, which account.
+A justification for skipping a check is itself an untested claim, and because it
+reads as diligence nobody else will audit it.
+
+**The one escape: an explicit user waiver.** The user may deliberately defer a
+question — it depends on something external, or they want to start anyway.
+That is their call to make, not yours to assume. When they waive one:
+
+1. Keep it in Open Questions, marked `WAIVED — <date>: <what it blocks>`.
+2. Name the phases it blocks in §7: add `Gated on: Q-<n>` to each gated
+   phase's block, and prefix that phase's criteria with `[gated: Q-<n>]` so
+   the gate also survives the acceptance-criteria-block lift.
+3. Report the spec as **partial**, not ready: state which phases are buildable
+   now and which are gated on the waived question.
+
+Never waive on the user's behalf, and never let a waiver quietly disappear from
+the document — a downstream orchestrator grades an unresolvable ambiguity
+`BLOCKED`, and the marked waiver is what makes that visible up front.
+
+### Checks
+
 **Retraction sweep before any re-run.** When a revision deletes or inverts a
 decision record, every mention of the deleted design elsewhere becomes a
 dangling pointer — that is a rename refactor, not an edit. Before re-running
@@ -282,10 +312,9 @@ of it.
 
 **Run the checker first:**
 `python3 "${CLAUDE_SKILL_DIR}/scripts/check-spec.py" <spec>`. It covers every
-bullet below marked *(script)*, and part of those marked *(script, partly)*.
-Fix each `FAIL` and run it again until there are none. Give each `REVIEW` line
-a disposition, the same way as a placeholder hit. It exits 1 while any `FAIL`
-remains. The unmarked bullets need a read; the script cannot judge them.
+bullet marked *(script)* and part of those marked *(script, partly)*. Fix
+each `FAIL` and re-run until none remain; give each `REVIEW` line a
+disposition. Check the unmarked bullets by reading.
 
 - *(script)* `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
   every hit: a real placeholder to fill, a template token to remove, or a
@@ -336,11 +365,12 @@ remains. The unmarked bullets need a read; the script cannot judge them.
   could settle becomes an Open Question. Every Decision row that is a real fork
   points to its `DR-<n>`.
 - Every dependency carries a version you verified.
-- *(script)* **Open Questions is empty** — see below.
+- *(script)* **Open Questions is empty** — see "Unanswered questions block the
+  handoff" above.
 
 ### Phase 4b — Adversarial read
 
-After every check above passes, and before the handoff gate below, dispatch
+After every check above passes, and before you hand off, dispatch
 **one fresh subagent, once**, to attack the written spec. The checks above only
 compare the spec to itself. This read asks whether the spec can pass all of
 them and still get the wrong thing built. Follow
@@ -350,35 +380,6 @@ else), its seven attacks, and how to triage what it returns. Triage works like
 Phase 4: fix mechanical gaps and re-run the checks; take decision-shaped gaps
 to the user as Open Questions. The adversary advises and never edits. If it
 fails, that does not block the handoff, but say so when you present the spec.
-
-### Unanswered questions block the handoff
-
-If Open Questions is non-empty, **the spec is not done and you do not present it
-as done.** Stop and put the questions to the user — each one with what it
-blocks, your recommendation, and the option set (Ground rule 4). Then loop:
-answer lands → fold it into the spec → re-run Phase 4.
-
-**Stated impossibility is an Open Question.** Any sentence asserting a
-verification could not be performed — "no undocumented endpoint was probed, and
-none could be without live credentials" — blocks the handoff until it names the
-concrete cost of attempting it: which request, which credential, which account.
-A justification for skipping a check is itself an untested claim, and because it
-reads as diligence nobody else will audit it.
-
-**The one escape: an explicit user waiver.** The user may deliberately defer a
-question — it depends on something external, or they want to start anyway.
-That is their call to make, not yours to assume. When they waive one:
-
-1. Keep it in Open Questions, marked `WAIVED — <date>: <what it blocks>`.
-2. Name the phases it blocks in §7: add `Gated on: Q-<n>` to each gated
-   phase's block, and prefix that phase's criteria with `[gated: Q-<n>]` so
-   the gate also survives the acceptance-criteria-block lift.
-3. Report the spec as **partial**, not ready: state which phases are buildable
-   now and which are gated on the waived question.
-
-Never waive on the user's behalf, and never let a waiver quietly disappear from
-the document — a downstream orchestrator grades an unresolvable ambiguity
-`BLOCKED`, and the marked waiver is what makes that visible up front.
 
 ## Phase 5 — Build Plan
 
@@ -396,7 +397,7 @@ a one-screen **Build Plan** section to the spec, following
   checkpoint criteria that gate wave 2.
 
 The Build Plan adds no requirement or decision. If drawing the waves shows that
-§7 is wrong, fix §7 and re-run Phase 4's checks. Run `check-spec.py` again once
+§7 is wrong, fix §7 and re-run Phase 4's checks. Run `scripts/check-spec.py` again once
 the plan is in: it fails a buildable phase with no wave or no Routing row, and a
 gated phase placed in a wave.
 
@@ -421,7 +422,7 @@ it. See [`references/handoff-contract.md`](references/handoff-contract.md).
 - [ ] Phase 3: every major decision has reasoning + rejected alternatives
 - [ ] Phase 3: every phase has `Consumes`/`Produces` with exact signatures
 - [ ] Phase 3: per-phase `AC-<phase>.<n>` criteria; every FR mapped
-- [ ] Phase 4: `check-spec.py` exits 0, every `REVIEW` line dispositioned,
+- [ ] Phase 4: `scripts/check-spec.py` exits 0, every `REVIEW` line dispositioned,
       and the unmarked checks done by reading
 - [ ] Phase 4: names and types consistent across phase boundaries
 - [ ] Phase 4: every phase has ≥1 negative-path criterion
