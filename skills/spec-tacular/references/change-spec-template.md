@@ -4,6 +4,20 @@ For rewrites, refactors, migrations, and defect-driven redesigns — anything
 where working code already exists and the spec must respect it. Net-new work
 uses [`spec-template.md`](spec-template.md).
 
+## Contents
+- 0. Brief
+- 1. Context & Problem Statement
+- 2. Current Architecture
+- 3. Root Cause Analysis
+- 4. Design Constraints
+- 5. Target Design
+- 6. Decision Records
+- 7. Implementation Plan
+- 8. Test Strategy
+- 9. Rollout & Verification
+- 10. Risks & Open Questions
+- 11. Build Plan
+
 A change spec must establish **what is true today** before it can justify what
 should be true tomorrow, and the diff between those two states is the actual
 deliverable. Sections 2 and 3 below are the load-bearing ones; they have no
@@ -283,3 +297,8 @@ which is the guess the waiver exists to prevent.
 A waived question makes the spec **partial**: the phases it gates are not
 buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
 its §7 block and a `[gated: Q-<n>]` prefix on its criteria.
+
+## 11. Build Plan
+Written last, in Phase 5, once the handoff gate has cleared: the waves that
+can run in parallel, the skill or agent that builds and reviews each phase, and
+the command that starts wave 1. Follow [`build-plan.md`](build-plan.md).
