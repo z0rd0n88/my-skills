@@ -8,6 +8,22 @@ ten of them. **Never leave a section as a placeholder.**
 
 H1: `# Spec — <Title>`.
 
+## 0. Brief
+A one-screen orientation for the reader. It comes first and is kept short.
+
+- **Outline** — at most 6 one-line bullets: the problem, who it is for, what
+  gets built, what is out of scope, how "done" is judged, and the shape and
+  depth.
+- **Assumptions & decisions** — the Phase 0 ledger, closed:
+
+  | ID | Kind | Statement | Basis | Status |
+  |---|---|---|---|---|
+  | L-<n> | Assumption \| Decision | <one line> | <`path:line` or user statement> | confirmed \| corrected |
+
+  No row is `open` and no Basis says "inferred". A row nobody could settle
+  belongs in Open Questions instead. A Decision row that is a real fork ends
+  with `→ DR-<n>`.
+
 ## 1. Executive Summary
 2–4 sentences: what is being built, for whom, and the outcome it delivers.
 

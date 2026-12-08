@@ -16,8 +16,10 @@ skill.
 > adversarial-review subagents and writes a spec file to disk under
 > `docs/specs/`; expect a token/agent budget well beyond a single one-shot call.
 
-Turns a concept into a code-grounded implementation spec through four gated
-phases — reconnaissance, a blueprint-approval gate, a fully drafted
+Turns a concept into a code-grounded implementation spec. It opens with a
+kickoff brief: a short outline, a short interview, and a ledger of the
+assumptions and decisions it is working from. Then come four gated phases:
+reconnaissance, a blueprint-approval gate, a fully drafted
 specification with decision records and acceptance criteria, and a
 verification-and-handoff gate. Reach for it instead of writing a plan by hand
 when the deliverable needs `path:line`-grounded citations, decision records,
@@ -78,10 +80,14 @@ than plausible-sounding.
    [`references/handoff-contract.md`](references/handoff-contract.md) — it is a
    hard requirement, not a nicety.
 
-## Phase 0 — Calibrate
+## Phase 0 — Kickoff
 
-Three cheap decisions before any exploration, each stated to the user in one
-line. None is a gate.
+Two steps before any deep exploration: calibrate, then brief and interview.
+Neither is a gate on its own, but the interview waits for the user's answers.
+
+### 0a. Calibrate
+
+Three cheap decisions, each stated to the user in one line.
 
 - **Shape.** Is this net-new capability, or a change to something that already
   runs?
@@ -99,7 +105,49 @@ line. None is a gate.
   software on its own. A spec covering three subsystems interleaves phases
   across boundaries no reviewer can gate.
 
-If the concept is too vague to calibrate, that is Phase 1's first question.
+If the concept is too vague to calibrate, that is the interview's first
+question.
+
+### 0b. Brief, interview, ledger
+
+Show the user, in one short message, what you think they are asking for and
+what you are taking for granted, then ask about it. A skim is allowed first —
+README, top-level layout, the obvious entry point — so you don't ask what the
+repo already answers. Save the deep reading for Phase 1.
+
+1. **Concise outline.** At most 6 bullets, one line each: the problem, who it
+   is for, what gets built, what is out of scope, how "done" is judged, and the
+   shape and depth from 0a. This is a working outline, not the Phase 2 section
+   map.
+2. **Assumptions & decisions ledger.** One table, numbered `L-<n>`. List each
+   thing you are taking as given that the user did not say:
+
+   | ID | Kind | Statement | Basis | Status |
+   |---|---|---|---|---|
+   | L-1 | Assumption | Runs in the existing API service | `src/server.ts:12`, skimmed | open |
+   | L-2 | Decision | Spec covers the backend only; UI is a later spec | scope split from 0a | open |
+
+   - An **assumption** is something you believe is true. A **decision** is a
+     choice you made for the user, such as a default, a scope cut, or a split.
+   - **Basis** is a `path:line` you read, a statement from the user, or
+     "inferred". "Inferred" is allowed here. It is not allowed in the spec.
+   - **Status** starts as `open`. Each row later becomes `confirmed` (the user
+     agreed, or code you read proves it) or `corrected` (rewrite the statement
+     to the corrected version and keep the row).
+3. **Interview.** One round of at most 5 questions, using `AskUserQuestion`
+   when the options are crisp. Ask about decisions only. Look up facts in
+   Phase 1 (Ground rule 2, and the fact-vs-decision triage below). Each
+   question names the ledger row it settles, your recommendation, and the
+   options (Ground rule 4). Put the questions that change the most of the spec
+   first. If the answers open new forks, you may run one more round of at
+   most 3 questions. After that, anything still unclear moves to Phase 1's
+   Clarify step.
+
+Wait for the answers. Then update the outline and ledger statuses and show
+both again in a few lines before starting Phase 1. The ledger stays live for
+the rest of the run. Add a row whenever you start relying on something the
+user never said. Phase 3 writes the ledger into the spec, and Phase 4 checks
+that no row is still `open`.
 
 ## Phase 1 — Reconnaissance & Alignment
 
@@ -125,9 +173,12 @@ Build a complete mental model *before* proposing anything.
   repo and are routinely left untouched for whole runs), then library docs,
   prior art (`gh search`), standards, feasibility. When the fact is
   load-bearing, probe the live API rather than reading about it.
-- **Clarify.** Where intent or outcome is ambiguous, ask **targeted, specific**
-  questions. Resolve every gap here; an unresolved gap costs an order of
-  magnitude more once it is baked into a draft.
+- **Clarify.** Where intent or outcome is still ambiguous after the Phase 0
+  interview, ask **targeted, specific** questions. Don't repeat ones the
+  interview settled. Turn each `open` ledger row into a cited `confirmed` or a
+  `corrected` row as recon proves or disproves it. Resolve every gap here; an
+  unresolved gap costs an order of magnitude more once it is baked into a
+  draft.
   - **Triage fact vs. decision first.** A *fact* discoverable in code or docs
     gets looked up, never asked — asking pollutes Open Questions and Decision
     Records with guessed rationale for checkable things. A *decision* is the
@@ -162,7 +213,8 @@ Align on direction before writing the full spec. Present three things, then
    incompatible phases in the draft.
 
 Also list any open question you could not close in Phase 1, and say what each
-one blocks.
+one blocks. Then show the ledger rows added or changed since the kickoff, one
+line each. A row recon corrected is how the user learns their premise moved.
 
 **Hard stop.** Ask the user to **Approve** or **Adjust** — `AskUserQuestion`
 when the choices are crisp. Do not draft Phase 3 until they approve. If they
@@ -175,7 +227,8 @@ Only after approval.
 
 1. **Create the file first.** Write the approved outline to disk as a skeleton —
    `docs/specs/<slug>.md` by default, or the path the user named. Confirm the
-   path if none was given. Then fill it section by section with `Edit`. An
+   path if none was given. Section 0 (Brief) goes in first, holding the
+   current outline and ledger. Then fill it section by section with `Edit`. An
    interrupted run resumes from the file instead of restarting.
 2. **Fill each section** per the chosen template. Detailed, concise, technical.
 3. **Record every decision.** At each design or technical junction, write a
@@ -262,6 +315,10 @@ of it.
   criteria themselves, the three hard requirements `baton-runner` grades on.
 - Every `WAIVED` open question names the phases it gates, and each gated phase
   carries a matching `Gated on: Q-<n>` line.
+- **Ledger closed.** Every row in §0 is `confirmed` or `corrected`, and its
+  Basis is a `path:line` or a user statement, never "inferred". A row nobody
+  could settle becomes an Open Question. Every Decision row that is a real fork
+  points to its `DR-<n>`.
 - Every dependency carries a version you verified.
 - **Open Questions is empty** — see below.
 
@@ -311,7 +368,7 @@ order:
 | 2 | **Guessable gaps.** What must an implementer decide that this spec does not decide for them? Each one is a decision deferred to someone who cannot ask you. |
 | 3 | **Strawman decisions.** Does each `DR-<n>`'s rejected alternative name something a competent engineer would genuinely have considered — or a placeholder chosen to satisfy the rule? The check above only tests that an alternative *exists*. |
 | 4 | **Composition failure.** Phases individually sound but not composing: an ordering hazard, a phase whose `Consumes` is satisfied only by a later phase, a seam that leaves the system unbuildable mid-sequence. |
-| 5 | **Intent drift.** Where does the spec contradict what was approved in Phases 1–2, without a Decision Record acknowledging the change? |
+| 5 | **Intent drift.** Where does the spec contradict what was approved in Phases 0–2 (including the kickoff interview answers), without a Decision Record acknowledging the change? |
 | 6 | **The missing top risk.** Not "is the Risks table populated" but "is the single largest risk in it at all?" |
 | 7 | **Unverified capability claims.** Any assertion that a library, API, or platform does something — or **lacks** a capability — presented as fact without evidence. An absence claim needs a recorded probe attempt against the authority, or the concrete cost of attempting one; a search that found nothing is not evidence. |
 
@@ -365,6 +422,8 @@ the user the spec path and the one command that consumes it — see
 ## Checklist
 
 - [ ] Phase 0: shape, depth, and scope-split chosen and stated
+- [ ] Phase 0: concise outline and `L-<n>` ledger shown; interview asked
+      decisions only and got answers; ledger updated before Phase 1
 - [ ] Phase 1: problem, users, constraints, metrics — all known
 - [ ] Phase 1: claims about existing code carry `path:line`
 - [ ] Phase 1: prior decisions scanned; cited integrations confirmed real;
@@ -388,6 +447,9 @@ the user the spec path and the one command that consumes it — see
 ## Anti-patterns
 
 - Skipping straight to drafting. Phases 1 and 2 are not optional.
+- Skipping the kickoff interview, or using it to ask facts the repo answers.
+- Relying on something the user never said without a ledger row for it, or
+  handing off a spec with an `open` or "inferred" row.
 - Treating the Phase 2 gate as a formality. Wait for real approval.
 - Gating on the outline alone, hiding the hard calls inside Phase 3.
 - Describing existing code from memory instead of reading it.
