@@ -3,10 +3,40 @@
 For net-new work. Changing something that already runs? Use
 [`change-spec-template.md`](change-spec-template.md) instead.
 
+## Contents
+- 0. Brief
+- 1. Executive Summary
+- 2. Problem & Goals
+- 3. Users & Context
+- 4. Requirements
+- 5. Architecture & Design
+- 6. Decision Records
+- 7. Implementation Plan
+- 8. Risks & Mitigations
+- 9. Testing & Validation
+- 10. Open Questions
+- 11. Build Plan
+
 Drop sections that genuinely don't apply — a three-file feature does not need
 ten of them. **Never leave a section as a placeholder.**
 
 H1: `# Spec — <Title>`.
+
+## 0. Brief
+A one-screen orientation for the reader. It comes first and is kept short.
+
+- **Outline** — at most 6 one-line bullets: the problem, who it is for, what
+  gets built, what is out of scope, how "done" is judged, and the shape and
+  depth.
+- **Assumptions & decisions** — the Phase 0 ledger, closed:
+
+  | ID | Kind | Statement | Basis | Status |
+  |---|---|---|---|---|
+  | L-<n> | Assumption \| Decision | <one line> | <`path:line` or user statement> | confirmed \| corrected |
+
+  No row is `open` and no Basis says "inferred". A row nobody could settle
+  belongs in Open Questions instead. A Decision row that is a real fork ends
+  with `→ DR-<n>`.
 
 ## 1. Executive Summary
 2–4 sentences: what is being built, for whom, and the outcome it delivers.
@@ -273,3 +303,8 @@ mechanism exists to prevent.
 A waived question makes the spec **partial**: the phases it gates are not
 buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
 its §7 block and a `[gated: Q-<n>]` prefix on its criteria.
+
+## 11. Build Plan
+Written last, in Phase 5, once the handoff gate has cleared: the waves that
+can run in parallel, the skill or agent that builds and reviews each phase, and
+the command that starts wave 1. Follow [`build-plan.md`](build-plan.md).

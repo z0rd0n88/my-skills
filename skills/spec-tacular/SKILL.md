@@ -2,6 +2,7 @@
 name: spec-tacular
 description: "User-invoked only; never auto-trigger. Code-grounded engineering spec through gated phases: recon, blueprint-approval gate, draft with decision records and per-phase acceptance criteria."
 argument-hint: "<concept or feature idea...>"
+disable-model-invocation: true
 ---
 
 # Spec-tacular
@@ -16,10 +17,13 @@ skill.
 > adversarial-review subagents and writes a spec file to disk under
 > `docs/specs/`; expect a token/agent budget well beyond a single one-shot call.
 
-Turns a concept into a code-grounded implementation spec through four gated
-phases — reconnaissance, a blueprint-approval gate, a fully drafted
+Turns a concept into a code-grounded implementation spec. It opens with a
+kickoff brief: a short outline, a short interview, and a ledger of the
+assumptions and decisions it is working from. Then come four gated phases:
+reconnaissance, a blueprint-approval gate, a fully drafted
 specification with decision records and acceptance criteria, and a
-verification-and-handoff gate. Reach for it instead of writing a plan by hand
+verification-and-handoff gate. It closes with a one-screen build plan:
+which phases can run in parallel, and which skill or agent builds each. Reach for it instead of writing a plan by hand
 when the deliverable needs `path:line`-grounded citations, decision records,
 and acceptance criteria a downstream builder skill (`baton-runner`,
 `multi-agent-developer`, `code-rinse-repeat`) can execute without follow-up
@@ -33,7 +37,9 @@ ideas, which are separate skills.
 
 Drive a concept from a vague idea to a specification an implementation team —
 human or agent — can execute **without a single clarifying question**. Phases 0
-through 4, in order. **Do not advance until the current phase is fully resolved.**
+through 5, in order. **Do not advance until the current phase is fully resolved.**
+Two hard stops never move: no drafting before the user approves the Phase 2
+blueprint, and no handoff while Open Questions holds an unwaived entry.
 
 **Write for this reader:** a skilled engineer who knows nothing about this
 codebase, this toolset, or this problem domain, who will build each phase in
@@ -78,10 +84,14 @@ than plausible-sounding.
    [`references/handoff-contract.md`](references/handoff-contract.md) — it is a
    hard requirement, not a nicety.
 
-## Phase 0 — Calibrate
+## Phase 0 — Kickoff
 
-Three cheap decisions before any exploration, each stated to the user in one
-line. None is a gate.
+Two steps before any deep exploration: calibrate, then brief and interview.
+Neither is a gate on its own, but the interview waits for the user's answers.
+
+### 0a. Calibrate
+
+Three cheap decisions, each stated to the user in one line.
 
 - **Shape.** Is this net-new capability, or a change to something that already
   runs?
@@ -99,7 +109,51 @@ line. None is a gate.
   software on its own. A spec covering three subsystems interleaves phases
   across boundaries no reviewer can gate.
 
-If the concept is too vague to calibrate, that is Phase 1's first question.
+If the concept is too vague to calibrate, that is the interview's first
+question.
+
+### 0b. Brief, interview, ledger
+
+Show the user, in one short message, what you think they are asking for and
+what you are taking for granted, then ask about it. A skim is allowed first —
+README, top-level layout, the obvious entry point — so you don't ask what the
+repo already answers. Save the deep reading for Phase 1.
+
+1. **Concise outline.** At most 6 bullets, one line each: the problem, who it
+   is for, what gets built, what is out of scope, how "done" is judged, and the
+   shape and depth from 0a. This is a working outline, not the Phase 2 section
+   map.
+2. **Assumptions & decisions ledger.** One table, numbered `L-<n>`. List each
+   thing you are taking as given that the user did not say, one line per row:
+
+   | ID | Kind | Statement | Basis | Status |
+   |---|---|---|---|---|
+   | L-1 | Assumption | Runs in the existing API service | `src/server.ts:12`, skimmed | open |
+   | L-2 | Decision | Spec covers the backend only; UI is a later spec | scope split from 0a | open |
+
+   - An **assumption** is something you believe is true. A **decision** is a
+     choice you made for the user, such as a default, a scope cut, or a split.
+   - **Basis** is a `path:line` you read, a statement from the user, or
+     "inferred". "Inferred" is allowed here. It is not allowed in the spec.
+   - **Status** starts as `open`. Each row later becomes `confirmed` (the user
+     agreed, or code you read proves it) or `corrected` (rewrite the statement
+     to the corrected version and keep the row).
+3. **Interview.** One round of at most 5 questions, using `AskUserQuestion`
+   when the options are crisp. Ask about decisions only. Look up facts in
+   Phase 1 (Ground rule 2, and the fact-vs-decision triage below). Each
+   question names the ledger row it settles, your recommendation, and the
+   options (Ground rule 4). Put the questions that change the most of the spec
+   first. A question whose answer depends on another open question waits for
+   the next round. "Sounds good" or "whatever you think" does not settle a
+   row; ask again as a choice between two options. If the answers open new forks, you may run one more round of at
+   most 3 questions. After that, anything still unclear moves to Phase 1's
+   Clarify step.
+
+Wait for the answers. Then update the outline and ledger statuses and show
+both again in a few lines before starting Phase 1. The ledger stays live for
+the rest of the run. Add a row whenever you start relying on something the
+user never said. Phase 3 writes the ledger into the spec, and Phase 4 checks
+that no row is still `open`.
 
 ## Phase 1 — Reconnaissance & Alignment
 
@@ -125,9 +179,12 @@ Build a complete mental model *before* proposing anything.
   repo and are routinely left untouched for whole runs), then library docs,
   prior art (`gh search`), standards, feasibility. When the fact is
   load-bearing, probe the live API rather than reading about it.
-- **Clarify.** Where intent or outcome is ambiguous, ask **targeted, specific**
-  questions. Resolve every gap here; an unresolved gap costs an order of
-  magnitude more once it is baked into a draft.
+- **Clarify.** Where intent or outcome is still ambiguous after the Phase 0
+  interview, ask **targeted, specific** questions. Don't repeat ones the
+  interview settled. Turn each `open` ledger row into a cited `confirmed` or a
+  `corrected` row as recon proves or disproves it. Resolve every gap here; an
+  unresolved gap costs an order of magnitude more once it is baked into a
+  draft.
   - **Triage fact vs. decision first.** A *fact* discoverable in code or docs
     gets looked up, never asked — asking pollutes Open Questions and Decision
     Records with guessed rationale for checkable things. A *decision* is the
@@ -149,11 +206,11 @@ Align on direction before writing the full spec. Present three things, then
 **stop**:
 
 1. **Executive summary** — the proposed solution in 2–4 sentences.
-2. **Outline** — the section map, one line each. Not prose.
+2. **Section map** — the spec's sections, one line each. Not prose.
 3. **Load-bearing decisions** — the forks where a different choice produces a
    materially different spec. For each: the option you recommend, the leading
    alternative it kills, and the one-line reason. This is the part worth the
-   user's attention; an outline alone is weak signal, because a section list
+   user's attention; a section map alone is weak signal, because a section list
    looks the same whichever way the hard calls went.
 
    Present them **in dependency order** — an upstream fork before every fork it
@@ -162,7 +219,8 @@ Align on direction before writing the full spec. Present three things, then
    incompatible phases in the draft.
 
 Also list any open question you could not close in Phase 1, and say what each
-one blocks.
+one blocks. Then show the ledger rows added or changed since the kickoff, one
+line each. A row recon corrected is how the user learns their premise moved.
 
 **Hard stop.** Ask the user to **Approve** or **Adjust** — `AskUserQuestion`
 when the choices are crisp. Do not draft Phase 3 until they approve. If they
@@ -173,9 +231,10 @@ something else.
 
 Only after approval.
 
-1. **Create the file first.** Write the approved outline to disk as a skeleton —
+1. **Create the file first.** Write the approved section map to disk as a skeleton —
    `docs/specs/<slug>.md` by default, or the path the user named. Confirm the
-   path if none was given. Then fill it section by section with `Edit`. An
+   path if none was given. Section 0 (Brief) goes in first, holding the
+   current outline and ledger. Then fill it section by section with `Edit`. An
    interrupted run resumes from the file instead of restarting.
 2. **Fill each section** per the chosen template. Detailed, concise, technical.
 3. **Record every decision.** At each design or technical junction, write a
@@ -211,122 +270,6 @@ This is the second hard stop. A failed check does not downgrade the spec to
 restatement — you fix and re-run Phase 4; a decision-shaped failure goes back
 to the user.
 
-**Retraction sweep before any re-run.** When a revision deletes or inverts a
-decision record, every mention of the deleted design elsewhere becomes a
-dangling pointer — that is a rename refactor, not an edit. Before re-running
-the checks or re-dispatching a reviewer: grep every distinctive term of the
-deleted design across all spec files, and open each disposition's named file to
-confirm the claimed fix landed *there* and not in a sibling. A fix recorded as
-applied is a claim like any other. This runs before the reviewer, not instead
-of it.
-
-- `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
-  every hit: a real placeholder to fill, a template token to remove, or a
-  legitimate literal to keep (a generic like `Promise<void>`, an example
-  payload like `{"error": "..."}`). Only the first two require action; state
-  which each hit is.
-- **Semantic placeholders too**, which no grep catches: "add appropriate error
-  handling", "handle edge cases", "similar to Phase N", "decide during
-  implementation". Each is a decision deferred to someone who cannot ask you.
-- **Name and type consistency.** Every symbol a later phase `Consumes` matches
-  what an earlier phase `Produces`, exactly. A function defined as
-  `clear_layers()` in Phase 3 and called as `clearFullLayers()` in Phase 7 is a
-  bug you shipped in the spec.
-- **Nothing referenced but undefined.** Every type, function, and config key
-  named in a phase appears in the file manifest or an earlier phase's
-  `Produces`.
-- Every `FR-<n>` (or `D<n>` in a change spec) appears in at least one
-  acceptance criterion, and every file in the manifest appears in exactly one
-  owning phase — the sanctioned exception being entries an
-  expand → migrate → contract or prefactor phase group explicitly shares.
-- **Both directions.** Every `AC-<phase>.<n>` cites at least one FR or `D<n>` —
-  an orphan criterion is scope creep or a goal dressed as a check.
-- **No phase contradicts a global constraint.** Read each phase's Files,
-  Interfaces, and criteria against the Global Constraints block; symbols are
-  covered by the type-consistency check, but a constraint violation (a version
-  below the floor, a forbidden dependency) is not.
-- Every DR's accepted negative consequence appears as a row in the Risks table.
-- Every `AC-<phase>.<n>` is a check someone can run, phrased so it can come back
-  PASS or FAIL — not a feeling, not "works correctly".
-- Every `DR-<n>` names at least one rejected alternative.
-- No implementation phase exceeds ~5 acceptance criteria or ~10 files (split it
-  if it does — `baton-runner` will otherwise re-split it, guessing at the
-  seams).
-- Every implementation phase carries at least one negative-path criterion —
-  what must NOT happen and what the caller sees instead — and each criterion
-  states its precondition (given <state>, when <action>, then <observable>).
-- The traceability matrix restates each criterion's text, keeping the matrix
-  self-contained if a consumer lifts it (the canonical extracted unit is the
-  acceptance-criteria block).
-- Every phase carries a one-sentence Outcome and explicit non-goals — with the
-  criteria themselves, the three hard requirements `baton-runner` grades on.
-- Every `WAIVED` open question names the phases it gates, and each gated phase
-  carries a matching `Gated on: Q-<n>` line.
-- Every dependency carries a version you verified.
-- **Open Questions is empty** — see below.
-
-### Phase 4b — Adversarial read
-
-Run this **after every check above passes**, and **before** the handoff gate
-below. One fresh subagent, once. It supersedes the old optional "dispatch a
-subagent to read the spec cold" bullet, which was too weak to rely on.
-
-**Why it exists.** Every check above compares the spec **to itself** — symbols
-resolve, criteria trace to requirements, nothing is left `TBD`. None of them can
-ask the only question that matters at handoff:
-
-> Can this spec pass all of its own checks and still cause the wrong thing to be
-> built?
-
-It can, easily. Perfect `FR-<n>` → `AC-<phase>.<n>` traceability where the
-criteria measure the wrong thing is *fully consistent and fully wrong*. That gap
-is structural, not an oversight in the list — a self-comparison cannot detect it,
-so it needs a reader whose job is to attack the document rather than verify it.
-
-**Why here and nowhere else.**
-
-- **Not before the mechanical checks.** They are cheap and catch stale names,
-  placeholders, and orphan criteria. An adversary reading an unfiltered spec
-  spends its attention on noise a grep would have caught for free.
-- **Not after the handoff gate.** Phase 4 loops — a mechanical failure sends you
-  back to fix and re-run, an unresolved question goes back to the user. An audit
-  placed after the gate would judge a document that is still changing.
-- **So: last thing inside Phase 4.** The spec it reads is already internally
-  consistent, and its output feeds the gate decision instead of arriving after it.
-
-**Dispatch.** One fresh subagent with **no prior context** — that is the whole
-point. You wrote the spec, so you share the blind spots that produced its gaps;
-re-reading your own work reliably confirms it. Give the subagent the spec path
-and the Phase 1 problem statement, and **nothing else** — no file list, no
-summary of what you already checked, no restating the spec's conclusions.
-Enumerating what to check tells it what *not* to check, converting an
-independent read into a consistency check against your own evidence set. Tell
-it to **verify against primary sources** — read the code, query the live
-service — not merely flag what looks doubtful. Ask for these seven, in this
-order:
-
-| # | What it attacks |
-|---|---|
-| 1 | **Passes-but-wrong.** Satisfy every acceptance criterion exactly as written — is the Phase 1 problem actually solved? Name any criterion that measures the wrong thing. |
-| 2 | **Guessable gaps.** What must an implementer decide that this spec does not decide for them? Each one is a decision deferred to someone who cannot ask you. |
-| 3 | **Strawman decisions.** Does each `DR-<n>`'s rejected alternative name something a competent engineer would genuinely have considered — or a placeholder chosen to satisfy the rule? The check above only tests that an alternative *exists*. |
-| 4 | **Composition failure.** Phases individually sound but not composing: an ordering hazard, a phase whose `Consumes` is satisfied only by a later phase, a seam that leaves the system unbuildable mid-sequence. |
-| 5 | **Intent drift.** Where does the spec contradict what was approved in Phases 1–2, without a Decision Record acknowledging the change? |
-| 6 | **The missing top risk.** Not "is the Risks table populated" but "is the single largest risk in it at all?" |
-| 7 | **Unverified capability claims.** Any assertion that a library, API, or platform does something — or **lacks** a capability — presented as fact without evidence. An absence claim needs a recorded probe attempt against the authority, or the concrete cost of attempting one; a search that found nothing is not evidence. |
-
-**How to act on it.** Triage each item exactly as Phase 4 triages its own
-failures: a **mechanical** gap you fix and re-run; a **decision-shaped** gap goes
-to the user as an Open Question, which then blocks the handoff by the rule below.
-Items 1, 5, and 6 are almost always decision-shaped — do not resolve them
-yourself.
-
-**Bounds.** The adversary advises; it does not rewrite. Do not let it edit the
-spec, and do not audit the auditor — one pass, no loop. A subagent that fails or
-returns nothing usable is reported as such and does not block the handoff; a
-failed advisory check must not consume a finished spec. What it *cannot* do is
-be skipped silently: if it did not run, say so when presenting the spec.
-
 ### Unanswered questions block the handoff
 
 If Open Questions is non-empty, **the spec is not done and you do not present it
@@ -356,27 +299,131 @@ Never waive on the user's behalf, and never let a waiver quietly disappear from
 the document — a downstream orchestrator grades an unresolvable ambiguity
 `BLOCKED`, and the marked waiver is what makes that visible up front.
 
+### Checks
+
+**Retraction sweep before any re-run.** When a revision deletes or inverts a
+decision record, every mention of the deleted design elsewhere becomes a
+dangling pointer — that is a rename refactor, not an edit. Before re-running
+the checks or re-dispatching a reviewer: grep every distinctive term of the
+deleted design across all spec files, and open each disposition's named file to
+confirm the claimed fix landed *there* and not in a sibling. A fix recorded as
+applied is a claim like any other. This runs before the reviewer, not instead
+of it.
+
+**Run the checker first:**
+`python3 "${CLAUDE_SKILL_DIR}/scripts/check-spec.py" <spec>`. It covers every
+bullet marked *(script)* and part of those marked *(script, partly)*. Fix
+each `FAIL` and re-run until none remain; give each `REVIEW` line a
+disposition. Check the unmarked bullets by reading.
+
+- *(script)* `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
+  every hit: a real placeholder to fill, a template token to remove, or a
+  legitimate literal to keep (a generic like `Promise<void>`, an example
+  payload like `{"error": "..."}`). Only the first two require action; state
+  which each hit is.
+- *(script, partly)* **Semantic placeholders too**. The script flags the
+  common phrasings; read for the rest: "add appropriate error handling",
+  "handle edge cases", "similar to Phase N", "decide during implementation".
+  Each is a decision deferred to someone who cannot ask you.
+- *(script, partly: backticked `Consumes` names)* **Name and type
+  consistency.** Every symbol a later phase `Consumes` matches what an earlier
+  phase `Produces`, exactly. A function defined as
+  `clear_layers()` in Phase 3 and called as `clearFullLayers()` in Phase 7 is a
+  bug you shipped in the spec.
+- **Nothing referenced but undefined.** Every type, function, and config key
+  named in a phase appears in the file manifest or an earlier phase's
+  `Produces`.
+- *(script)* Every `FR-<n>` (or `D<n>` in a change spec) appears in at least one
+  acceptance criterion, and every file in the manifest appears in exactly one
+  owning phase — the sanctioned exception being entries an
+  expand → migrate → contract or prefactor phase group explicitly shares.
+- *(script)* **Both directions.** Every `AC-<phase>.<n>` cites at least one FR or `D<n>` —
+  an orphan criterion is scope creep or a goal dressed as a check.
+- **No phase contradicts a global constraint.** Read each phase's Files,
+  Interfaces, and criteria against the Global Constraints block; symbols are
+  covered by the type-consistency check, but a constraint violation (a version
+  below the floor, a forbidden dependency) is not.
+- Every DR's accepted negative consequence appears as a row in the Risks table.
+- Every `AC-<phase>.<n>` is a check someone can run, phrased so it can come back
+  PASS or FAIL — not a feeling, not "works correctly".
+- *(script)* Every `DR-<n>` names at least one rejected alternative.
+- *(script)* No implementation phase exceeds ~5 acceptance criteria or ~10 files (split it
+  if it does — `baton-runner` will otherwise re-split it, guessing at the
+  seams).
+- Every implementation phase carries at least one negative-path criterion —
+  what must NOT happen and what the caller sees instead — and each criterion
+  states its precondition (given <state>, when <action>, then <observable>).
+- The traceability matrix restates each criterion's text, keeping the matrix
+  self-contained if a consumer lifts it (the canonical extracted unit is the
+  acceptance-criteria block).
+- *(script)* Every phase carries a one-sentence Outcome and explicit non-goals — with the
+  criteria themselves, the three hard requirements `baton-runner` grades on.
+- *(script)* Every `WAIVED` open question names the phases it gates, and each gated phase
+  carries a matching `Gated on: Q-<n>` line.
+- *(script)* **Ledger closed.** Every row in §0 is `confirmed` or `corrected`, and its
+  Basis is a `path:line` or a user statement, never "inferred". A row nobody
+  could settle becomes an Open Question. Every Decision row that is a real fork
+  points to its `DR-<n>`.
+- Every dependency carries a version you verified.
+- *(script)* **Open Questions is empty** — see "Unanswered questions block the
+  handoff" above.
+
+### Phase 4b — Adversarial read
+
+After every check above passes, and before you hand off, dispatch
+**one fresh subagent, once**, to attack the written spec. The checks above only
+compare the spec to itself. This read asks whether the spec can pass all of
+them and still get the wrong thing built. Follow
+[`references/adversarial-read.md`](references/adversarial-read.md) for what to
+give the subagent (the spec path and the Phase 1 problem statement, nothing
+else), its seven attacks, and how to triage what it returns. Triage works like
+Phase 4: fix mechanical gaps and re-run the checks; take decision-shaped gaps
+to the user as Open Questions. The adversary advises and never edits. If it
+fails, that does not block the handoff, but say so when you present the spec.
+
+## Phase 5 — Build Plan
+
+Only once Open Questions is empty (or every entry is explicitly waived). Append
+a one-screen **Build Plan** section to the spec, following
+[`references/build-plan.md`](references/build-plan.md):
+
+- **Waves.** Group §7's phases into waves from their `Consumes` / `Produces`
+  lines. Phases in the same wave run in parallel only when their files are
+  disjoint and they share no migration or state. Put contract phases first and
+  the riskiest phase early.
+- **Routing.** For each phase, name the skill or agent that builds it and the
+  one that reviews it, using only what is installed in this session.
+- **Start here.** The worktree, the command that starts wave 1, and the
+  checkpoint criteria that gate wave 2.
+
+The Build Plan adds no requirement or decision. If drawing the waves shows that
+§7 is wrong, fix §7 and re-run Phase 4's checks. Run `scripts/check-spec.py` again once
+the plan is in: it fails a buildable phase with no wave or no Routing row, and a
+gated phase placed in a wave.
+
 ### Handoff
 
-Only once Open Questions is empty (or every entry is explicitly waived): tell
-the user the spec path and the one command that consumes it — see
-[`references/handoff-contract.md`](references/handoff-contract.md).
+Tell the user the spec path, the first wave, and the one command that starts
+it. See [`references/handoff-contract.md`](references/handoff-contract.md).
 
 ## Checklist
 
 - [ ] Phase 0: shape, depth, and scope-split chosen and stated
+- [ ] Phase 0: concise outline and `L-<n>` ledger shown; interview asked
+      decisions only and got answers; ledger updated before Phase 1
 - [ ] Phase 1: problem, users, constraints, metrics — all known
 - [ ] Phase 1: claims about existing code carry `path:line`
 - [ ] Phase 1: prior decisions scanned; cited integrations confirmed real;
       facts looked up, decisions asked; overloaded terms pinned
-- [ ] Phase 2: exec summary + outline + load-bearing decisions presented
+- [ ] Phase 2: exec summary + section map + load-bearing decisions presented
 - [ ] Phase 2: user explicitly approved (not assumed)
 - [ ] Phase 3: file written to disk before drafting prose
 - [ ] Phase 3: file manifest written before phases were drawn
 - [ ] Phase 3: every major decision has reasoning + rejected alternatives
 - [ ] Phase 3: every phase has `Consumes`/`Produces` with exact signatures
 - [ ] Phase 3: per-phase `AC-<phase>.<n>` criteria; every FR mapped
-- [ ] Phase 4: verification commands run, results stated
+- [ ] Phase 4: `scripts/check-spec.py` exits 0, every `REVIEW` line dispositioned,
+      and the unmarked checks done by reading
 - [ ] Phase 4: names and types consistent across phase boundaries
 - [ ] Phase 4: every phase has ≥1 negative-path criterion
 - [ ] Phase 4b: adversarial read dispatched after the checks passed, its seven
@@ -384,12 +431,17 @@ the user the spec path and the one command that consumes it — see
       Question), or its absence stated
 - [ ] Phase 4: Open Questions empty — or every entry explicitly waived by the
       user, marked in the spec, and reported as partial
+- [ ] Phase 5: Build Plan appended — waves drawn from `Consumes`/`Produces`,
+      each phase routed to an installed skill or agent, a start-here command
 
 ## Anti-patterns
 
 - Skipping straight to drafting. Phases 1 and 2 are not optional.
+- Skipping the kickoff interview, or using it to ask facts the repo answers.
+- Relying on something the user never said without a ledger row for it, or
+  handing off a spec with an `open` or "inferred" row.
 - Treating the Phase 2 gate as a formality. Wait for real approval.
-- Gating on the outline alone, hiding the hard calls inside Phase 3.
+- Gating on the section map alone, hiding the hard calls inside Phase 3.
 - Describing existing code from memory instead of reading it.
 - Stating a version or capability you did not verify — including a capability
   you claim is *missing* on the strength of a search that came back empty.
@@ -414,3 +466,6 @@ the user the spec path and the one command that consumes it — see
 - Treating a waiver as something you can grant. Only the user waives, and it
   gets marked in the spec.
 - Holding the whole spec in the conversation and writing it out at the end.
+- Putting two phases in one wave when they share a file, a migration, or a
+  contract that neither of them owns yet. Naming a skill in the Build Plan that
+  isn't installed.

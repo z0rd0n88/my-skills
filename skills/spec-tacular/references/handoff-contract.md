@@ -4,6 +4,16 @@ A spec-tacular spec is not only read by humans. It is fed directly to build
 orchestrators that parse it. This file states what those consumers require, so
 the spec is `READY` on arrival instead of being kicked back.
 
+## Contents
+- Who consumes the spec
+- Where this spec stops
+- The three hard requirements
+- Phase sizing
+- Why criteria live with the phase, not only with the requirements
+- Keep the criteria extractable — the 16 KB budget
+- Writing a criterion a conformance pass can grade
+- Closing the loop
+
 ## Who consumes the spec
 
 | Consumer | Invocation | What it does with the spec |
@@ -12,6 +22,7 @@ the spec is `READY` on arrival instead of being kicked back.
 | `multi-agent-developer` | `multi-agent-developer file <spec-path>` | Feeds the spec verbatim to its explorer and synthesizer; specialist briefs carry it as a compressed TARGET block (code blocks and identifiers preserved verbatim) |
 | `code-rinse-repeat` | `code-rinse-repeat <spec-path>` | Builds it, then runs a round-1 conformance pre-pass: every acceptance criterion → PASS / FAIL / AMBIGUOUS with `file:line` evidence |
 | `superpowers:writing-plans` | invoked with the spec | Expands each phase into typed, TDD-stepped tasks with literal test code |
+| `spec-to-test-development` | `/spec-to-test-development <spec-path>` | Skips its own spec step; a fresh session writes failing tests from the spec alone, then the main session implements against those frozen tests |
 
 ## Where this spec stops
 
@@ -118,12 +129,13 @@ Three phrasing rules on top of the pattern:
 
 ## Closing the loop
 
-End the run by telling the user the spec path and the command that consumes it:
+End the run by telling the user the spec path, the first wave from the Build
+Plan, and the command that starts it:
 
 ```
-docs/specs/<slug>.md is ready.
-Build it:  /code-rinse-repeat docs/specs/<slug>.md
-Or phase-by-phase:  /baton-runner  (phases 1-N from §7)
+docs/specs/<slug>.md is ready. Build Plan: 3 waves; wave 2 runs phases 2 and 3 in parallel.
+Start:  /baton-runner  (phases 1-N from §7)
+Or whole-spec:  /code-rinse-repeat docs/specs/<slug>.md
 ```
 
 A spec with user-waived open questions is **partial**, never "ready" — report
