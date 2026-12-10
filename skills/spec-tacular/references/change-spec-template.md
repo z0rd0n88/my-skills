@@ -44,8 +44,8 @@ A one-screen orientation for the reader. It comes first and is kept short.
   instead. A Decision row that is a real fork ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
   user approved them, the approval date, each Adjust made at that gate, and
-  each later Approve or Adjust, with its date, for a DR that departs from a
-  decision here.
+  each later Approve or Adjust for a DR that departs from a decision here,
+  each with its date.
 
 ## 1. Context & Problem Statement
 - What the component is for, in two sentences.

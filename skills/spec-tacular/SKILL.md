@@ -75,8 +75,8 @@ than plausible-sounding.
      read-only or a dry-run, on a test account where one exists. Anything
      that could change state, send something, cost money, or use production
      credentials needs the user's yes first (`AskUserQuestion`); "needs a
-     mutating call" is a valid stated cost, and the claim stays open. Redact
-     secrets from any probe output you record.
+     mutating call" is a valid stated cost; the absence claim stays an Open
+     Question. Redact secrets from any probe output you record.
 3. **Persist before you polish.** The spec file exists on disk from the moment
    the blueprint is approved (Phase 3, step 1). A spec that lives only in the
    conversation is lost to compaction.
@@ -376,8 +376,8 @@ disposition. Check the unmarked bullets by reading.
   Basis is a `path:line` or a user statement (always a user statement for a
   Decision row), never "inferred". A row nobody could settle becomes an Open
   Question. Every Decision row that is a real fork points to its `DR-<n>`.
-  Rows added after Phase 2 go to the user here, one line each, for Approve
-  or Adjust as at the Phase 2 gate.
+  Every row added after Phase 2 has gone to the user, one line each, and its
+  Basis records their Approve or Adjust.
 - Every dependency carries a version you verified.
 - *(script)* **Open Questions is empty** — see "Unanswered questions block the
   handoff" above.
