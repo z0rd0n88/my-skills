@@ -38,8 +38,9 @@ A one-screen orientation for the reader. It comes first and is kept short.
   the user's statement. A row nobody could settle belongs in Open Questions
   instead. A Decision row that is a real fork ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
-  user approved them, the approval date, and each Adjust with its date,
-  including any later one for a DR that departs from a decision here.
+  user approved them, the approval date, each Adjust made at that gate, and
+  each later Approve or Adjust, with its date, for a DR that departs from a
+  decision here.
 
 ## 1. Executive Summary
 2–4 sentences: what is being built, for whom, and the outcome it delivers.

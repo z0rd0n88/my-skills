@@ -44,7 +44,7 @@ so it needs a reader whose job is to attack the document rather than verify it.
 One fresh subagent with **no prior context** — that is the whole
 point. You wrote the spec, so you share the blind spots that produced its gaps;
 re-reading your own work reliably confirms it. Give the subagent the spec path
-and the Phase 1 problem statement, and **nothing else** — no file list, no
+and the Phase 1 problem statement, and **no other context** — no file list, no
 summary of what you already checked, no restating the spec's conclusions.
 Enumerating what to check tells it what *not* to check, converting an
 independent read into a consistency check against your own evidence set. Tell

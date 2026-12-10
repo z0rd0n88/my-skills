@@ -58,7 +58,7 @@ than plausible-sounding.
 
 1. **Cite or don't claim.** Every statement about code that already exists
    carries a `path:line` reference you actually read. No citation → either go
-   read it, or restate it as a `- Q-<n>:` assumption under Open Questions. A
+   read it, or restate it as a `- Q-<n>:` question under Open Questions. A
    citation proves the line exists, not that it is where the value is decided:
    for an in-repo default the declaration site is only corroboration, and the
    composition root that resolves the value is the authority. A parameter
@@ -75,8 +75,8 @@ than plausible-sounding.
      read-only or a dry-run, on a test account where one exists. Anything
      that could change state, send something, cost money, or use production
      credentials needs the user's yes first (`AskUserQuestion`); "needs a
-     mutating call" is a valid stated cost. Redact secrets from any probe
-     output you record.
+     mutating call" is a valid stated cost, and the claim stays open. Redact
+     secrets from any probe output you record.
 3. **Persist before you polish.** The spec file exists on disk from the moment
    the blueprint is approved (Phase 3, step 1). A spec that lives only in the
    conversation is lost to compaction.
@@ -355,7 +355,7 @@ disposition. Check the unmarked bullets by reading.
 - Every DR's accepted negative consequence appears as a row in the Risks table.
 - Every DR agrees with §0's Approved blueprint. One that contradicts it is
   decision-shaped: put it to the user for a fresh Approve or Adjust, and record
-  their answer in that block.
+  their answer in §0's Approved blueprint.
 - Every `AC-<phase>.<n>` is a check someone can run, phrased so it can come back
   PASS or FAIL — not a feeling, not "works correctly".
 - *(script)* Every `DR-<n>` names at least one rejected alternative.
@@ -376,8 +376,8 @@ disposition. Check the unmarked bullets by reading.
   Basis is a `path:line` or a user statement (always a user statement for a
   Decision row), never "inferred". A row nobody could settle becomes an Open
   Question. Every Decision row that is a real fork points to its `DR-<n>`.
-  Every row added after Phase 2 has been shown to the user, one line each, and
-  settled by their Approve or Adjust as at the Phase 2 gate.
+  Rows added after Phase 2 go to the user here, one line each, for Approve
+  or Adjust as at the Phase 2 gate.
 - Every dependency carries a version you verified.
 - *(script)* **Open Questions is empty** — see "Unanswered questions block the
   handoff" above.
@@ -392,8 +392,8 @@ never a third time. The checks above only
 compare the spec to itself. This read asks whether the spec can pass all of
 them and still get the wrong thing built. Follow
 [`references/adversarial-read.md`](references/adversarial-read.md) for what to
-give the subagent (the spec path and the Phase 1 problem statement, nothing
-else), its seven attacks, and how to triage what it returns. Triage works like
+give the subagent (the spec path and the Phase 1 problem statement, no other
+context), its seven attacks, and how to triage what it returns. Triage works like
 Phase 4: fix mechanical gaps and re-run the checks; take decision-shaped gaps
 to the user as Open Questions. The adversary advises and never edits. If it
 fails, that does not block the handoff, but say so when you present the spec.
@@ -420,7 +420,7 @@ gated phase placed in a wave.
 
 ### Handoff
 
-Commit the spec and push it, then tell the user the spec path, the commit
+Commit the spec and push the current branch, then tell the user the spec path, the commit
 SHA, the first wave, and the one command that starts it. If the commit is not
 on `origin/main`, or the push failed, say so: a builder that branches from
 `origin/main`, as `baton-runner` does, will not see the spec until it lands
