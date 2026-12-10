@@ -46,6 +46,10 @@ A one-screen orientation for the reader. It comes first and is kept short.
   user approved them, the approval date, each Adjust made at that gate, and
   each later Approve or Adjust for a DR that departs from a decision here,
   each with its date.
+- **Base commit** — the SHA (`git rev-parse HEAD`) this spec's `path:line`
+  citations were read at. Where a cited line sits in a named function or
+  class, add the name after it, `path:line` (`Symbol`), so a reader can find
+  it again once earlier phases have moved the lines.
 
 ## 1. Context & Problem Statement
 - What the component is for, in two sentences.
@@ -158,15 +162,15 @@ orchestrator will spawn:
 ### Phase <n> — <file or module>
 - Outcome: <one sentence: what is true when this phase is done>
 - Changes:
-  - Modify: <path:line> — <what changes>
+  - Modify: <path:line> (<Symbol>) — <what changes>
   - Create: <path> — <responsibility>
   - Delete: <path or symbol> — <why it is now dead>
   - Test:   <tests/path>
 - Interfaces:
   - Consumes: <exact signatures this phase relies on from earlier phases,
-    with the import path each symbol lives at>
+    with the import path each symbol lives at, or "none">
   - Produces: <exact names, parameter and return types later phases will call —
-    plus error modes, invariants, and ordering constraints callers must honor>
+    plus error modes, invariants, and ordering constraints callers must honor, or "none">
   - Unchanged: <the §2 contracts this phase must not break>
 - Gotchas: <known pitfalls at this exact point, or omit the line>
 - Complexity: <mechanical | integration | design-judgment — or omit>
@@ -217,11 +221,15 @@ Two exceptions to the vertical-slice default — both common in change specs:
 - **Wide refactor** — one mechanical change (rename a shared symbol, retype a
   column) whose blast radius fans across the codebase. Phase it **expand →
   migrate in batches → contract**: add the new form beside the old, move
-  callers in bounded batches, delete the old form as its own final phase.
+  callers in bounded batches, delete the old form as its own final phase. If
+  old and new code run side by side in production (a rolling deploy, a shared
+  schema, outside callers), that phase carries `Requires deployed: Phase <n>`,
+  naming the migrate phases that must be live there, not only merged, before
+  it starts.
 - **Prefactor** — when the current shape fights the change, an explicit first
   phase that reshapes with no behaviour change ("make the change easy, then
   make the easy change"). Its acceptance criterion is the untouched suite
-  still passing.
+  still passing, citing the `D<n>` or FR whose fix it makes easy.
 
 ### No placeholders in a phase
 

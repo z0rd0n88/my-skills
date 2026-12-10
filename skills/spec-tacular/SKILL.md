@@ -47,10 +47,6 @@ codebase, this toolset, or this problem domain, who will build each phase in
 Every gap they hit, they fill by guessing. That reader model is what separates a
 spec that builds from a spec that reads well.
 
-**User-invoked only — do NOT auto-trigger.** Run this skill only when the user
-explicitly invokes it (`/spec-tacular`, or a direct request to spec something
-out). Do not activate it just because a message mentions a spec, plan, or design.
-
 ## Ground rules
 
 These hold in every phase; they are what makes the output *code-grounded* rather
@@ -107,11 +103,16 @@ Three cheap decisions, each stated to the user in one line.
 - **Depth.** Size the spec to the work: how many implementation phases, roughly
   how many files. One vertical slice touching ~3 files does not need ten
   sections — say so, and collapse the template accordingly. Dropping a section
-  that does not apply is correct; leaving it as a placeholder is not.
+  that does not apply is correct; leaving it as a placeholder is not. Never
+  drop or rename Brief, Implementation Plan, Open Questions, or a change
+  spec's Root Cause Analysis, nor drop the traceability matrix: the checker
+  looks for them.
 - **Scope.** If the concept spans multiple independent subsystems, propose
   splitting it into one spec per subsystem, each producing working, testable
   software on its own. A spec covering three subsystems interleaves phases
-  across boundaries no reviewer can gate.
+  across boundaries no reviewer can gate. Pin each interface the split specs
+  share in one of them; the others restate it verbatim, cite that spec, and
+  build after it.
 
 If the concept is too vague to calibrate, that is the interview's first
 question.
@@ -168,8 +169,8 @@ Build a complete mental model *before* proposing anything.
   exploration agents on **distinct angles** — similar existing features,
   architecture and conventions, test patterns — rather than one generic pass;
   each angle a pass misses is a pattern the draft later invents instead of
-  follows. Record `path:line` as you go — those citations are the raw material
-  for the spec, and re-deriving them later costs more than noting them now.
+  follows. Record `path:line` as you go; re-deriving them later costs more
+  than noting them now.
   Two checks while exploring:
   - **Prior decisions.** Scan `docs/adr/`, prior specs, and `CONTEXT.md` for
     settled decisions the concept touches. A new spec that silently
@@ -214,8 +215,7 @@ Align on direction before writing the full spec. Present three things, then
 3. **Load-bearing decisions** — the forks where a different choice produces a
    materially different spec. For each: the option you recommend, the leading
    alternative it kills, and the one-line reason. This is the part worth the
-   user's attention; a section map alone is weak signal, because a section list
-   looks the same whichever way the hard calls went.
+   user's attention; the section map alone shows none of the hard calls.
 
    Present them **in dependency order** — an upstream fork before every fork it
    gates. A decision settled before the one it depends on silently assumes a
@@ -237,16 +237,17 @@ Only after approval.
 
 1. **Create the file first.** Write the approved section map to disk as a skeleton —
    `docs/specs/<slug>.md` by default, or the path the user named. Confirm the
-   path if none was given. Section 0 (Brief) goes in first, holding the
-   current outline, the ledger, and the Approved blueprint (template §0).
+   path if none was given; if a file exists there, ask (`AskUserQuestion`):
+   resume it, pick a new path, or overwrite. Section 0 (Brief) goes in first,
+   holding the current outline, the ledger, the Approved blueprint, and the
+   base commit (template §0).
    Then fill it section by section with `Edit`. An
    interrupted run resumes from the file instead of restarting.
 2. **Fill each section** per the chosen template. Detailed, concise, technical.
-3. **Record every decision.** At each design or technical junction, write a
-   Decision Record: what was chosen, the forces at play, why (risk, feasibility,
-   practicality, correctness), **what else was considered and why it lost**, and
-   the consequences accepted. A decision with no rejected alternative is
-   either not a decision or not finished.
+3. **Record every major decision** (template §6 says what counts as major).
+   For each, write a Decision Record: what was chosen, the forces at play, why
+   (risk, feasibility, practicality, correctness), **what else was considered
+   and why it lost**, and the consequences accepted.
 4. **Lock the decomposition before phasing.** Write the file manifest first —
    every file created, modified, or deleted, and what each is responsible for.
    In the net-new template this is §5's manifest table; in a change spec, list
@@ -322,8 +323,8 @@ of it.
 **Run the checker first:**
 `python3 "${CLAUDE_SKILL_DIR}/scripts/check-spec.py" <spec>`. It covers every
 bullet marked *(script)* and part of those marked *(script, partly)*. Fix
-each `FAIL` and re-run until none remain; give each `REVIEW` line a
-disposition. Check the unmarked bullets by reading.
+each `FAIL`, or on exit 2 the error it prints, and re-run until it exits 0;
+give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 
 - *(script)* `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
   every hit: a real placeholder to fill, a template token to remove, or a
@@ -346,7 +347,7 @@ disposition. Check the unmarked bullets by reading.
   acceptance criterion, and every file in the manifest appears in exactly one
   owning phase — the sanctioned exception being entries an
   expand → migrate → contract or prefactor phase group explicitly shares.
-- *(script)* **Both directions.** Every `AC-<phase>.<n>` cites at least one FR or `D<n>` —
+- *(script)* **Both directions.** Every `AC-<phase>.<n>` but a `[constraint]` one cites at least one FR or `D<n>` the spec defines —
   an orphan criterion is scope creep or a goal dressed as a check.
 - **No phase contradicts a global constraint.** Read each phase's Files,
   Interfaces, and criteria against the Global Constraints block; symbols are
@@ -396,7 +397,8 @@ give the subagent (the spec path and the Phase 1 problem statement, no other
 context), its seven attacks, and how to triage what it returns. Triage works like
 Phase 4: fix mechanical gaps and re-run the checks; take decision-shaped gaps
 to the user as Open Questions. The adversary advises and never edits. If it
-fails, that does not block the handoff, but say so when you present the spec.
+fails (see the reference's "Bounds"), that does not block the handoff, but say
+so when you present the spec.
 
 ## Phase 5 — Build Plan
 

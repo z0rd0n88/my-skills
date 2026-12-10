@@ -41,6 +41,10 @@ A one-screen orientation for the reader. It comes first and is kept short.
   user approved them, the approval date, each Adjust made at that gate, and
   each later Approve or Adjust for a DR that departs from a decision here,
   each with its date.
+- **Base commit** — the SHA (`git rev-parse HEAD`) this spec's `path:line`
+  citations were read at. Where a cited line sits in a named function or
+  class, add the name after it, `path:line` (`Symbol`), so a reader can find
+  it again once earlier phases have moved the lines.
 
 ## 1. Executive Summary
 2–4 sentences: what is being built, for whom, and the outcome it delivers.
@@ -163,14 +167,14 @@ orchestrator will spawn**, so give every one of them this shape:
 - Outcome: <one sentence: what is true when this phase is done>
 - Files:
   - Create: <exact/path/to/file.py> — <responsibility>
-  - Modify: <exact/path/to/existing.py:123-145> — <what changes>
+  - Modify: <exact/path/to/existing.py:123-145> (<Symbol>) — <what changes>
   - Test:   <tests/exact/path/to/test.py>
 - Interfaces:
   - Consumes: <exact signatures this phase relies on from earlier phases,
-    with the import path each symbol lives at>
+    with the import path each symbol lives at, or "none">
   - Produces: <exact function/class names, parameter and return types that
     later phases will call — plus error modes, invariants, and ordering
-    constraints callers must honor>
+    constraints callers must honor, or "none">
 - Gotchas: <known pitfalls at this exact point — a racy API, a version quirk,
   an off-by-one trap — or omit the line>
 - Complexity: <mechanical | integration | design-judgment — or omit>
@@ -220,11 +224,15 @@ Two exceptions to the vertical-slice default:
   column) whose blast radius fans across the codebase. Slicing it vertically
   breaks the build between slices. Phase it **expand → migrate in batches →
   contract** instead: add the new form alongside the old, move callers over in
-  bounded batches, then delete the old form as its own final phase.
+  bounded batches, then delete the old form as its own final phase. If old and
+  new code run side by side in production (a rolling deploy, a shared schema,
+  outside callers), that phase carries `Requires deployed: Phase <n>`, naming
+  the migrate phases that must be live there, not only merged, before it starts.
 - **Prefactor** — when the current shape fights the change, make an explicit
   phase 1 that reshapes with no behaviour change ("make the change easy, then
   make the easy change"), rather than letting every later phase pay the
-  friction. Its acceptance criterion is the untouched test suite still passing.
+  friction. Its acceptance criterion is the untouched test suite still passing,
+  citing the FR whose change it makes easy.
 
 ### No placeholders in a phase
 
@@ -271,8 +279,9 @@ Then the traceability matrix, so no requirement ships unproven:
 | FR-1 | AC-1.2 | `POST /sync` with a stale token returns 401 | `tests/test_auth.py::test_stale_token` |
 
 Every `FR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
-least once — **and in both directions**: an AC citing no FR is either scope
-creep or a goal dressed as a check; cut it or write the requirement it proves.
+least once — **and in both directions**: an AC citing no FR (a `[constraint]`
+one cites §4 instead) is either scope creep or a goal dressed as a check; cut
+it or write the requirement it proves.
 **Restate the criterion text here** rather than only its ID — restated text
 keeps the matrix self-contained, so it survives extraction if a consumer lifts
 it (the canonical extracted unit is the acceptance-criteria block; bare IDs

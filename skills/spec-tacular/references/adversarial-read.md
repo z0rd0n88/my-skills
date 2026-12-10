@@ -52,7 +52,7 @@ it to **verify against primary sources** — read the code, query the live
 service — not merely flag what looks doubtful. Paste SKILL.md's Ground rule 2
 "Probe read-only" bullet into its brief, and tell it to report any probe that
 bullet needs the user's yes for as a cost instead of sending it. Ask for the
-seven attacks below, in this order.
+seven attacks below, answered by number, in this order.
 
 ## The seven attacks
 
@@ -78,7 +78,8 @@ yourself.
 
 The adversary advises; it does not rewrite. Do not let it edit the
 spec, and do not audit the auditor: no loop, and no re-run beyond the one
-SKILL.md's Phase 4b allows. A subagent that fails or
-returns nothing usable is reported as such and does not block the handoff; a
+SKILL.md's Phase 4b allows. The adversary has failed if it errors or does not
+answer all seven attacks by number; then show the user its raw output with the
+spec. A failure does not block the handoff; a
 failed advisory check must not consume a finished spec. What it *cannot* do is
 be skipped silently: if it did not run, say so when presenting the spec.

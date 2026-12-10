@@ -286,6 +286,87 @@ class Breaks(unittest.TestCase):
         text = GOOD.replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2)\n" + extra)
         self.assertFails(text, "sizing", "besides [constraint]")
 
+    def test_consumes_prefix_of_produced_name_fails(self):
+        self.assertFails(GOOD.replace("Consumes: `SyncClient.put`", "Consumes: `SyncClient.pu`"),
+                         "interfaces", "SyncClient.pu")
+
+    def test_consumes_path_node_form_is_checked(self):
+        self.assertFails(GOOD.replace("Consumes: `SyncClient.put`",
+                                      "Consumes: `src/sync/client.py::SyncClient.upload`"),
+                         "interfaces", "SyncClient.upload")
+
+    def test_constraint_criterion_needs_no_fr(self):
+        text = (GOOD.replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2)\n"
+                             "  - [constraint] AC-2.2: lockfile pins python >= 3.11, never lower\n")
+                .replace("`tests/test_index.py::test_skip` |\n", "`tests/test_index.py::test_skip` |\n"
+                         "| §4 | AC-2.2 | python pinned >= 3.11 | `uv.lock` |\n"))
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_undefined_fr_cited_fails(self):
+        self.assertFails(GOOD.replace("an ETag is returned (FR-1)", "an ETag is returned (FR-1, FR-99)"),
+                         "traceability", "FR-99 is cited but defined nowhere")
+
+    def test_basis_must_be_path_or_user(self):
+        self.assertFails(GOOD.replace("`src/store.py:12`", "assumed"), "ledger", "basis")
+
+    def test_decision_basis_must_be_user(self):
+        self.assertFails(GOOD.replace("| user statement | corrected |", "| `src/x.py:3` | corrected |"),
+                         "ledger", "L-2 is a Decision")
+
+    def test_indented_ledger_is_checked(self):
+        text = (GOOD.replace("| L-1 |", "  | L-1 |")
+                .replace("| L-2 | Decision | Use S3, not GCS | user statement | corrected |",
+                         "  | L-2 | Decision | Use S3, not GCS | user statement | open |"))
+        self.assertFails(text, "ledger", "L-2 status")
+
+    def test_bullet_ledger_fails(self):
+        self.assertFails(GOOD.replace("| L-1 | Assumption | Notes live in `notes/` | `src/store.py:12` | confirmed |\n",
+                                      "- L-1: Notes live in notes/ (assumed)\n"),
+                         "ledger", "list item")
+
+    def test_test_file_in_manifest_is_owned(self):
+        rep = run(GOOD.replace("| Modify | manifest diffing |\n",
+                               "| Modify | manifest diffing |\n| `tests/test_client.py` | Create | client tests |\n"))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_backticked_ac_id_passes(self):
+        rep = run(GOOD.replace("  - AC-1.1:", "  - `AC-1.1`:"))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_escaped_pipe_in_ledger_cell_passes(self):
+        rep = run(GOOD.replace("Notes live in `notes/` |", "Notes live in `notes/` or `a\\|b` |"))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_todo_before_a_word_is_review_only(self):
+        rep = run(GOOD.replace("- Outline: sync local notes", "- Outline: sync the TODO app's notes"))
+        self.assertFalse(rep.failed, rep.render())
+        self.assertTrue(kinds(rep, "placeholder"), rep.render())
+
+    def test_lettered_phase_heading_fails(self):
+        self.assertFails(GOOD.replace("### Phase 2 — Diff", "### Phase 2a — Diff"), "phase-shape", "whole number")
+
+    def test_empty_outcome_fails(self):
+        self.assertFails(GOOD.replace("- Outcome: only changed notes are uploaded.", "- Outcome:"),
+                         "phase-shape", "empty 'Outcome:'")
+
+    def test_missing_produces_fails(self):
+        self.assertFails(GOOD.replace("  - Produces: `diff(old: Manifest, new: Manifest) -> list[str]`\n", ""),
+                         "phase-shape", "'Produces:'")
+
+    def test_directory_file_entry_fails(self):
+        self.assertFails(GOOD.replace("| `src/sync/index.py:40-95` | Modify |", "| `src/handlers/` | Modify |")
+                         .replace("  - Modify: `src/sync/index.py:40-95` — diffing", "  - Modify: `src/handlers/` — all"),
+                         "sizing", "directory or glob")
+
+    def test_renamed_plan_section_fails(self):
+        self.assertFails(GOOD.replace("## 7. Implementation Plan", "## 7. Phases"), "sections", "Implementation Plan")
+
+    def test_missing_matrix_is_one_fail(self):
+        text = GOOD.split("## 9. Testing & Validation")[0] + "## 10. Open Questions" + GOOD.split("## 10. Open Questions")[1]
+        self.assertFails(text, "traceability", "no traceability matrix")
+        self.assertFalse([i for i in kinds(run(text), "traceability") if "missing from" in i[3]])
+
     def test_not_a_spec(self):
         with self.assertRaises(ValueError):
             run("# Notes\n\nnothing here\n")
@@ -300,6 +381,13 @@ class ChangeSpec(unittest.TestCase):
         rep = run(text)
         fails = [i for i in kinds(rep, "traceability") if i[0] == "FAIL"]
         self.assertEqual([i[3] for i in fails], ["D2 reaches no acceptance criterion"], rep.render())
+
+    def test_undefined_root_cause_cited_fails(self):
+        text = (GOOD.replace("## 4. Requirements", "## 3. Root Cause Analysis\n### D1 — slow\n- Mechanism: x\n\n"
+                             "## 4. Requirements")
+                .replace("| FR-1 | AC-1.1 |", "| D1, D7, FR-1 | AC-1.1 |"))
+        rep = run(text)
+        self.assertTrue([i for i in kinds(rep, "traceability") if "D7 is cited" in i[3]], rep.render())
 
 
 class Cli(unittest.TestCase):
