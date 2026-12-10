@@ -11,14 +11,14 @@ If the argument text (trimmed, case-insensitive) is exactly `-h`, `--help`, or
 `help`, output only the block below and stop. Do not run any other step in this
 skill.
 
-> **⚠️ Writes to your working tree and spends 2 to 5 agents.** The apply phase
+> **⚠️ Writes to your working tree and spends 3 to 6 agents.** The apply phase
 > edits files in place and may add a new test file. Run it on a feature branch
 > with a clean tree so a bad run is one `git checkout` plus `git clean -fd` away.
 
 Turns a list of review findings into applied edits without letting a wrong finding through.
 Read-only agents rule on each finding against the real sources first, then one writer applies
 only what survived, proving each behaviour change with a test that fails before the edit, or,
-for instruction text, a ledger re-checked after it.
+for instruction text, a ledger re-checked after it. A fresh agent then attacks what was applied.
 
 | Option | Values | Default | Effect |
 |---|---|---|---|
@@ -147,18 +147,31 @@ Every adjudicator brief carries one more question: **what correct input does thi
 reject?** Every finding asks whether bad input can slip through; none asks what the new gate
 costs. A tool that survived real use can be hardened into one that refuses the very manifests
 it used to accept, and the run still reports every finding closed. The verdict names the valid
-input the fix rejects, or states there is none. Ask the second half too — **does any document
+input the fix rejects, or states there is none. Answer it from the producers, not the gate: list
+every rule, template and example in the sources that yields this input (a rule that says "issue
+the request" yields a probe as evidence, not only the template's `path:line`), and run each one
+against the new gate. A gate that cannot parse a form a template teaches lets it through
+unchecked; name that too. Ask the second half too — **does any document
 tell a human how to produce this input?** A gate tightened without its producing procedure
 means every correctly-followed run of that procedure now fails. For instruction files the same
 question reads: **what legitimate behaviour does the new wording forbid or require, and which
 other always-loaded instruction does it now contradict?**
+
+**What else does it reach?** A fix that adds a field, a step or a side effect (a commit, a push,
+a value copied out of the code into a shared file) names who reads it, which unchanged line now
+contradicts it, what enforces it, and what it touches beyond its target. Each contradicting line
+gets an edit in the same verdict, or the verdict says why it stays.
 
 And one more: **how would a test prove this?** The adjudicator is the one that read the file, so
 it is the one that can name the test that fails before the edit and passes after — or, for a weak
 test, the mutation the current one survives. It never runs that test; naming it is the whole job,
 and the writer executes what it named. A finding that changes no executable behaviour answers
 "n/a", and a named test that turns out to pass on its first run stops the fix rather than hiding
-in it. An edit to instruction text answers with a `ledger:` instead, which the writer re-checks
+in it. A fix that adds or widens a gate (a check, pattern, keyword or exemption) also names at
+least two bypasses, each a red test like the first: input that breaks the rule the gate enforces
+but is spelled differently (markup around the key, the keyword in an unrelated sense, another
+phrasing a template allows, the exemption's trigger on bad input). An exemption added to keep
+valid input passing is a gate too. An edit to instruction text answers with a `ledger:` instead, which the writer re-checks
 against the applied text and reverts on any mismatch. A verdict that changes both code and
 instruction text names the test, then appends the `ledger:`.
 
@@ -226,7 +239,12 @@ The apply agent reports on its own work. Read the diff before you believe it.
   merge; a later review round does not replace it.** Have a fresh read-only agent
   rebuild the ledger from `git diff` alone, without the adjudicator's, and compare. Then read each changed sentence
   on its own, as someone who never saw the old text: a sentence that parses two ways is a new
-  finding.
+  finding. A diff cannot show the unchanged line an added rule contradicts, so grep the unchanged
+  files for each added rule's subject and check that every other rule can still be followed.
+- **Read `attack` before you report or start another pass.** The workflow's last agent (run by
+  hand: a fresh agent given the template's attack prompt, never the adjudicator) tries to
+  get bad input past each new gate and valid input rejected by it, and checks what each new side
+  effect reaches. Every bypass it ran is an open finding for the next pass, not a footnote.
 - Grep for anything a house rule bans. It is cheap and it catches the edit that slipped through.
 - Read the `skipped` list. A skip with a good reason is the workflow working. A skip that reads
   like "could not find the text" means a stale anchor, and that finding is still open.
@@ -255,7 +273,7 @@ F2  real-but-decided-elsewhere  applied   annotated; auth spec D16 owns the dele
 F3  refuted                     no edit   JupiterMints keys are unique; collision is unreachable
 ```
 
-Then the failing `red` run for every finding that named a test, the re-checked ledger for every
+Then the failing `red` run for every finding that named a test, every bypass `attack` found, the re-checked ledger for every
 instruction edit, and the verbatim `verify` output, labelled as not covering the changed paths,
 never as a pass, when it touched none of them.
 Say plainly which findings are still open and why, including any the writer skipped and anything

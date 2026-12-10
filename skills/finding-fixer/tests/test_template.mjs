@@ -296,4 +296,50 @@ const applyOf = (id) => ({ findingId: id, file: 'src/x.ts', summary: `guard adde
   assert.deepEqual(out.coverage.unreported, [], 'blocked verdicts are accounted for')
 }
 
+// --- 13. a fresh agent attacks what landed, and its bypasses surface -----------------
+// Observed on my-skills PR 149: every adjudicator answered "what gets past my gate?" about its
+// own gate, one red test each, and a later review bypassed three of the new gates on the first try.
+{
+  const prompts = []
+  const logs = []
+  const agent = async (prompt, opts) => {
+    prompts.push({ label: opts.label, phase: opts.phase, prompt })
+    if (opts.phase === 'Adjudicate') return { verdicts: [{ ...verdict('F1'), reach: 'REACH-F1 build-plan.md:87' }, verdict('F2')] }
+    if (opts.phase === 'Attack') {
+      return { bypasses: [{ findingId: 'F1', kind: 'bad-input-passes', input: '| **L-2** |', command: 'check x.md', output: 'exit 0' }], held: [] }
+    }
+    return { applied: [applyOf('F1')], skipped: [{ findingId: 'F2', reason: 'test passed first run' }], verification: 'suite green' }
+  }
+  const out = await run(ARGS, agent, parallel, phase, (m) => logs.push(m))
+  const labels = prompts.map((p) => p.label)
+  assert.ok(labels.indexOf('attack:applied') > labels.indexOf('apply:edits'), 'the attack runs after the writer')
+  const atk = prompts.find((p) => p.label === 'attack:applied').prompt
+  assert.ok(/### F1\b/.test(atk) && !/### F2\b/.test(atk), 'only findings that landed are attacked')
+  assert.ok(atk.includes('REACH-F1') && atk.includes('SENTINEL-VERIFY-CMD'), 'the attacker gets the reach and the verify command')
+  assert.ok(/Do\s+NOT edit any file in the working directory/.test(atk), 'the attacker is read-only for the tree')
+  assert.equal(out.attack.bypasses.length, 1, 'bypasses are returned to the caller')
+  assert.ok(logs.some((l) => l.startsWith('ATTACK:') && l.includes('F1')), 'a bypass is logged with its finding')
+  const apply = prompts.find((p) => p.label === 'apply:edits').prompt
+  assert.ok(/Reach:\n<<@@DATA\d+@@\nREACH-F1/.test(apply), 'the writer sees the fenced reach')
+}
+
+// --- 14. nothing landed, nothing to attack -------------------------------------------
+{
+  const s = stubs({ applied: [], dead: true })
+  const out = await run(ARGS, s.agent, parallel, phase, s.log)
+  assert.ok(!s.prompts.some((p) => p.phase === 'Attack'), 'no attack when the writer applied nothing')
+  assert.equal(out.attack, null)
+}
+
+// --- 15. the adjudicator is asked for bypasses, producers and reach ------------------
+{
+  const s = stubs({ applied: [applyOf('F1'), applyOf('F2')] })
+  await run(ARGS, s.agent, parallel, phase, s.log)
+  const adj = s.prompts.find((p) => p.phase === 'Adjudicate').prompt
+  assert.ok(/AT\s+LEAST TWO BYPASSES/.test(adj), 'a new gate names bypass tests, not one red test')
+  assert.ok(/exemption/.test(adj), 'exemptions are attacked like gates')
+  assert.ok(/producers, not from the gate/.test(adj), 'valid input is found from the rules that produce it')
+  assert.ok(/WHAT ELSE DOES THIS FIX REACH\?/.test(adj), 'side effects and new fields name their reach')
+}
+
 console.log('test_template.mjs: all assertions passed')
