@@ -27,7 +27,7 @@ The repo is also a plugin marketplace named `my-skills` (`.claude-plugin/marketp
 
 A plugin namespaces its skills, so `dw-review` runs as `zord-review:dw-review`. Skills call across plugins: the review skills use `baton-pass`, `spec-tacular`, `pr-merge-cleanup` and `baton-runner` from `zord-workflow`, and `daily-loop`, `big-next-job` and `baton-runner-managed` use the `addyosmani-*` skills. Enable those plugins together.
 
-Every plugin's `source` is the repo root, so each lists its skill folders. A new skill under `skills/` loads in no plugin until it is added to one list in `marketplace.json`; `scripts/check-marketplace.sh` fails CI until it is. Commands live in `refs/commands/`, because every plugin would load a root `commands/` folder.
+Every plugin's `source` is the repo root, so each lists its skill folders. A new skill under `skills/` loads in no plugin until it is added to one list in `marketplace.json`; `scripts/check-marketplace.sh` fails CI until it is. Commands live in `refs/commands/`, because every plugin would load a root `commands/` folder. Hooks live in `refs/hooks/` for the same reason. zord-review ships `review-session-guard`, which warns before a review runs in the context that wrote the code (see `refs/hooks/README.md`).
 
 `skills/addyosmani-*` are copies of [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), renamed with an `addyosmani-` prefix so they never collide with same-named skills from other sources. MIT licensed; notice in `LICENSES/addyosmani-agent-skills.txt`.
 
