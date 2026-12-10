@@ -107,8 +107,8 @@ Three cheap decisions, each stated to the user in one line.
   sections — say so, and collapse the template accordingly. Dropping a section
   that does not apply is correct; leaving it as a placeholder is not. Never
   drop or rename Brief, Implementation Plan, Open Questions, or a change
-  spec's Root Cause Analysis, nor drop the traceability matrix: the checker
-  looks for them.
+  spec's Root Cause Analysis, nor drop the file manifest or the traceability
+  matrix: the checker looks for them.
 - **Scope.** If the concept spans multiple independent subsystems, propose
   splitting it into one spec per subsystem, each producing working, testable
   software on its own. A spec covering three subsystems interleaves phases
@@ -140,7 +140,7 @@ repo already answers. Save the deep reading for Phase 1.
 
    - An **assumption** is something you believe is true. A **decision** is a
      choice you made for the user, such as a default, a scope cut, or a split.
-   - **Basis** is a `path:line` you read, a probe or docs URL you recorded, a
+   - **Basis** is a `path:line` you read, a probe you ran, a docs URL, a
      statement from the user, or "inferred" (allowed here, not in the spec).
    - **Status** starts as `open`. Each row later becomes `confirmed` (the user
      agreed, or code, a probe or docs prove an Assumption) or `corrected`
@@ -423,14 +423,15 @@ The Build Plan adds no requirement or decision. If drawing the waves shows that
 §7 is wrong, fix §7 and re-run Phase 4's checks. Run `scripts/check-spec.py` again once
 the plan is in: it fails a buildable phase with no wave or no Routing row, a
 gated phase placed in a wave, and a `Requires deployed:` phase placed no later
-than a phase it names, and a Start here command that runs past one.
+than a phase it names, and a Start here command that runs a phase together with one it names.
 
 ### Handoff
 
 Commit the spec file alone, on a new branch if HEAD is the default branch:
 `git add <spec>`, then `git commit -m "<msg>" -- <spec>`. If
 `git log HEAD --not --remotes` then lists any other commit, ask the user
-(`AskUserQuestion`) before pushing it too. Push, then tell the user the spec
+(`AskUserQuestion`) before pushing it too; if they decline, put the spec commit
+on a new branch from the default branch's remote head and push that. Push, then tell the user the spec
 path, the commit SHA, the first wave, and the one command that starts it. If
 the commit is not on `origin/main`, or was not pushed, say so: a builder that
 branches from `origin/main`, as `baton-runner` does, will not see the spec

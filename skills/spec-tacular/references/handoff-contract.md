@@ -133,8 +133,12 @@ phase (build-plan.md, "Waves"):
 
 ```
 docs/specs/<slug>.md is ready (commit <sha>). Build Plan: 3 waves, one phase each.
-Start:  /baton-runner  (phases 1-N from §7; only those before a Requires deployed: phase's wave)
+Start:  /baton-runner  (phases 1-N from §7)
 ```
+
+If a phase carries `Requires deployed:`, the list stops before its wave, e.g.
+`/baton-runner  (phases 1, 2 from §7)`, and the same line says to resume once
+the named phases are live in production.
 
 A spec with user-waived open questions is **partial**, never "ready" — report
 it as such, naming every gated phase (dependents included; see SKILL.md,

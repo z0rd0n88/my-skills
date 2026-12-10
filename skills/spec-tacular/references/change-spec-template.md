@@ -41,7 +41,7 @@ A one-screen orientation for the reader. It comes first and is kept short.
 
   No row is `open` and no Basis says "inferred". A Basis starts with
   `user statement`, `user:`, `Approve` or `Adjust`; an Assumption row's may
-  instead start with a backticked `path:line`, `probe <date>:` and the
+  instead start with a backticked `path:line`, `probe <YYYY-MM-DD>:` and the
   read-only request, or a docs URL. A row nobody could settle belongs in
   Open Questions instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
@@ -178,7 +178,7 @@ orchestrator will spawn:
 - Interfaces:
   - Consumes: <each exact signature this phase relies on from earlier phases,
     in backticks, with the backticked path it is imported from
-    (`put(key: str) -> ETag` from `src/sync/client.py`), or "none">
+    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none">
   - Produces: <exact names, parameter and return types later phases will call —
     plus error modes, invariants, and ordering constraints callers must honor, or "none">
   - Unchanged: <the §2 contracts this phase must not break>

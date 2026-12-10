@@ -415,7 +415,8 @@ def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
 
 def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
     """Phases each phase builds on: its Depends on line, and earlier phases
-    whose Produces defines a name it Consumes."""
+    whose Produces defines a name it Consumes (matched in full, by prefix, or by
+    its last dotted part, so `put` and `client.put` both reach `SyncClient.put`)."""
     made = {q.n: {m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
                   for m in [LEAD_NAME.match(t.strip("`"))] if m} for q in phases}
     edges = {p.n: set(p.depends) - {p.n} for p in phases}
@@ -423,7 +424,8 @@ def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
         for _, span in p.consumes:
             for name in consumed_names(span):
                 edges[p.n] |= {n for n, names in made.items() if n < p.n and any(
-                    m == name or m.startswith(name + ".") or name.startswith(m + ".") for m in names)}
+                    m == name or m.startswith(name + ".") or name.startswith(m + ".")
+                    or m.rsplit(".", 1)[-1] == name.rsplit(".", 1)[-1] for m in names)}
     return edges
 
 
@@ -607,10 +609,10 @@ def check_ledger(lines: list[str], brief, rep: Report) -> None:
         lead = basis.lstrip("*_ ")
         if re.search(r"\binferr?ed\b|\bguess", basis, re.IGNORECASE):
             rep.fail("ledger", line, f"{lid} basis is '{basis}'; inferred is not allowed in the spec")
-        elif kind == "decision" and not USER_BASIS.match(lead):
+        elif kind == "decision" and not USER_BASIS.match(lead.lstrip("`")):
             rep.fail("ledger", line, f"{lid} is a Decision; start its basis with 'user statement', "
                      "'user:', 'Approve' or 'Adjust'")
-        elif not (USER_BASIS.match(lead) or FACT_BASIS.match(lead)):
+        elif not (USER_BASIS.match(lead.lstrip("`")) or FACT_BASIS.match(lead)):
             rep.fail("ledger", line, f"{lid} basis is '{basis}'; start it with a backticked `path:line`, "
                      "'probe <date>', a docs URL, 'user statement', 'user:', 'Approve' or 'Adjust'")
 

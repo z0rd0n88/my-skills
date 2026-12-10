@@ -59,8 +59,8 @@ from guesswork:
   the cheap work piles up on top of it.
 - A phase with a `Requires deployed:` line goes in a later wave than every
   phase it names. Start here's command names only the phases in waves before
-  the first such phase, right after it as `(phases <list> from §7)`, and the same step says to resume with the
-  rest once the named phases are live in production, not only merged.
+  the first such phase, written right after the command as
+  `(phases <list> from §7)`, and the same step says to resume with the rest once the named phases are live in production, not only merged.
 - A strictly linear spec has one phase per wave. Say so in one line. Don't
   invent parallelism.
 

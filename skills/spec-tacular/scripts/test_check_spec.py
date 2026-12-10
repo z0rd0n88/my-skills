@@ -255,6 +255,31 @@ class Breaks(unittest.TestCase):
         rep = run(gate_phase_2(text, add_question=False))
         self.assertFalse(rep.failed, rep.render())
 
+    def test_unqualified_consume_still_gates(self):
+        base = (GOOD.replace("## 10. Open Questions\nNone.\n", WAIVED_Q1)
+                .replace("- Depends on: none\n", "- Depends on: none\n- Gated on: Q-1\n")
+                .replace("  - AC-1.", "  - [gated: Q-1] AC-1.")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n")
+                .replace("| 1 | 1 | one session | contract phase |\n", "")
+                .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
+        for consumed in ("`put(key: str, body: bytes) -> ETag` from `src/sync/client.py`",
+                         "`client.put`", "`SyncClient.put`"):
+            with self.subTest(consumed=consumed):
+                self.assertFails(base.replace("Consumes: `SyncClient.put`", "Consumes: " + consumed),
+                                 "gating", "Phase 2 builds on a phase gated on Q-1")
+
+    def test_backticked_user_basis_passes(self):
+        for basis in ("`user statement`", "`Approve` 2026-12-08", "`user:` keep S3"):
+            with self.subTest(basis=basis):
+                rep = run(GOOD.replace("| Use S3, not GCS | user statement |", f"| Use S3, not GCS | {basis} |"))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_backticked_non_user_basis_still_fails_for_decision(self):
+        for basis in ("`user` said so", "`src/x.py:3`", "`users` were asked"):
+            with self.subTest(basis=basis):
+                self.assertFails(GOOD.replace("| Use S3, not GCS | user statement |", f"| Use S3, not GCS | {basis} |"),
+                                 "ledger", "L-2")
+
     def test_consumer_in_producer_wave_fails(self):
         self.assertFails(GOOD.replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"),
                          "build-plan", "Phase 2 builds on Phase 1")
