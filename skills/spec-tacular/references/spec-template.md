@@ -281,14 +281,14 @@ conformance pass can grade").
 
 Then the traceability matrix, so no requirement ships unproven:
 
-| FR | Criterion | Check | Test |
+| FR / NFR | Criterion | Check | Test |
 |---|---|---|---|
 | FR-1 | AC-1.2 | `POST /sync` with a stale token returns 401 | `tests/test_auth.py::test_stale_token` |
 
 Every `FR-<n>` and `NFR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
 least once — **and in both directions**: any other AC citing no FR or NFR is either
 scope creep or a goal dressed as a check; cut it or write the requirement it
-proves. A `[constraint]` AC restates §4, so its row's FR cell reads `§4`.
+proves. A `[constraint]` AC restates §4, so its row's FR / NFR cell reads `§4`.
 **Restate the criterion text here** rather than only its ID — restated text
 keeps the matrix self-contained, so it survives extraction if a consumer lifts
 it (the canonical extracted unit is the acceptance-criteria block; bare IDs

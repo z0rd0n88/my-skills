@@ -806,7 +806,7 @@ def command_scope(name: str, tail: str, known: set[int]) -> set[int] | None:
 
 def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], rep: Report) -> None:
     """Each Start here command runs no gated phase, no phase before one it builds on, and no
-    phase with or before one it Requires deployed; each Requires deployed phase has a command."""
+    phase with or before one it Requires deployed; together the commands run every buildable phase."""
     known = {p.n for p in phases}
     needs = {p.n: p.requires for p in phases if p.requires and p.n not in gated}
     fix = "list the command's phases as '(phases <list> from §7)'"
@@ -842,6 +842,10 @@ def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], 
         rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}, which requires Phase "
                  f"{min(needs[n])} deployed; give the step that resumes once it is live its own command "
                  f"with '(phases <list> from §7)', not 'the rest'")
+    if built:
+        for n in sorted(known - gated - set(needs) - built):
+            rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}; together the "
+                     f"commands' '(phases <list> from §7)' lists name every buildable phase")
 
 
 def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> None:

@@ -122,8 +122,8 @@ Three phrasing rules on top of the pattern:
 - **No criterion waits on a later phase.** One only checkable after a later
   phase lands belongs to that later phase: `baton-runner`'s review marks a
   phase CLEAN only when every criterion has a passing test, so it would stall
-  the earlier one. The checker FAILs a `[cross-phase]` marker, and any marker
-  on a criterion but `[constraint]` and `[gated: Q-<n>]`.
+  the earlier one. The checker FAILs the words "cross-phase" in a criterion,
+  and any bracketed marker before its ID but `[constraint]`, `[gated: Q-<n>]` and a checkbox.
 
 ## Closing the loop
 
@@ -139,7 +139,7 @@ Start:  /baton-runner  (phases 1-N from §7)
 
 If a phase carries `Requires deployed:`, the list stops before its wave, e.g.
 `/baton-runner  (phases 1, 2 from §7)`, and the same line gives the scoped
-command that resumes from that phase once those phases are live in production,
+command that resumes from that phase once the phases its `Requires deployed:` line names are live in production,
 e.g. `/baton-runner  (phases 3 from §7)` (build-plan.md, "Waves").
 
 A spec with user-waived open questions is **partial**, never "ready" — report

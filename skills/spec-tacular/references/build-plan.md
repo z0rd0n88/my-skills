@@ -33,7 +33,7 @@ Append it to the spec as its last section:
 
 ### Start here
 1. <branch or worktree to create>
-2. <the one command that starts wave 1>
+2. <the command that starts wave 1, and any scoped resume command (see Waves)>
 3. Checkpoint after wave 1: <the criteria that must pass before wave 2 starts>
 ```
 
@@ -60,7 +60,7 @@ from guesswork:
 - A phase with a `Requires deployed:` line goes in a later wave than every
   phase it names. Start here's command names only the phases in waves before
   the first such phase, written right after the command as
-  `(phases <list> from §7)`, and the same step gives each such phase a command that starts from it, scoped the same way and run once the phases it names are live in production, not only merged (`/baton-runner (phases 1 from §7)`, then once Phase 1 is live, `/baton-runner (phases 2, 3 from §7)`), never prose such as "resume with the rest".
+  `(phases <list> from §7)`, and the same step gives a later command, scoped the same way, whose list includes each such phase, run once the phases its `Requires deployed:` line names are live in production, not only merged (`/baton-runner (phases 1 from §7)`, then once Phase 1 is live, `/baton-runner (phases 2, 3 from §7)`), never prose such as "resume with the rest". Together the commands name every buildable phase in §7.
 - A strictly linear spec has one phase per wave. Say so in one line. Don't
   invent parallelism.
 
@@ -92,8 +92,10 @@ Review every phase with `dw-review` when it is installed, otherwise
 - A wave with parallel phases → one worktree per phase (`Agent` with
   `isolation: "worktree"`, or separate sessions via
   `remote-session-orchestration`), merged in wave order. A later wave starts
-  only after the earlier wave is merged and its checkpoint passes.
-- Unattended multi-session run → `big-next-job` with this spec as the brief.
+  only after the earlier wave is merged and its checkpoint passes; a
+  `Requires deployed:` phase still gets its scoped `/baton-runner` command.
+- Unattended multi-session run → `big-next-job` with this spec as the brief,
+  scoped as `(phases <list> from §7)` on the same terms as `/baton-runner`.
 
 ## Start here
 

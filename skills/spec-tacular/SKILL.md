@@ -391,7 +391,7 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 After every check above passes, and before you hand off, dispatch
 **one fresh subagent** to attack the written spec. A later Phase 4 re-run
 repeats the checks, not this read, unless a fix since the read changed a DR,
-an FR (or `D<n>`), or a phase boundary; then dispatch a fresh one once more,
+an FR or NFR (or `D<n>`), or a phase boundary; then dispatch a fresh one once more,
 never a third time. The checks above only
 compare the spec to itself. This read asks whether the spec can pass all of
 them and still get the wrong thing built. Follow
@@ -415,15 +415,15 @@ a one-screen **Build Plan** section to the spec, following
   the riskiest phase early.
 - **Routing.** For each phase, name the skill or agent that builds it and the
   one that reviews it, using only what is installed in this session.
-- **Start here.** The worktree, the command that starts wave 1 (it stops
-  before any `Requires deployed:` phase; see the reference), and the
+- **Start here.** The worktree, the scoped commands that start the build (one
+  per `Requires deployed:` boundary, none running a gated phase; see the reference), and the
   checkpoint criteria that gate wave 2.
 
 The Build Plan adds no requirement or decision. If drawing the waves shows that
 §7 is wrong, fix §7 and re-run Phase 4's checks. Run `scripts/check-spec.py` again once
 the plan is in: it fails a buildable phase with no wave or no Routing row, a
 gated phase placed in a wave, a `Requires deployed:` phase placed no later
-than a phase it names, and a Start here that runs a gated phase, runs a phase before one it builds on or with or before one it requires deployed, or gives a `Requires deployed:` phase no command of its own.
+than a phase it names, and a Start here that runs a gated phase, runs a phase before one it builds on or with or before one it requires deployed, or leaves a buildable phase out of every command.
 
 ### Handoff
 
@@ -431,9 +431,9 @@ Commit the spec file alone, on a new branch if HEAD is the default branch:
 `git add <spec>`, then `git commit -m "<msg>" -- <spec>`. If
 `git log HEAD --not --remotes` then lists any other commit, ask the user
 (`AskUserQuestion`) before pushing it too; if they decline, put the spec commit
-on a new branch from the default branch's remote head and push that; if §0's Base commit contains any
-of those commits, say the build waits until they reach the default branch. Push, then tell the user the spec
-path, the commit SHA, the first wave, and the one command that starts it. If
+on a new branch from the default branch's remote head and push that. Either way, if any of those commits is §0's Base commit or an
+ancestor of it, say the build waits until they reach the default branch. Push, then tell the user the spec
+path, the commit SHA, the first wave, and the command that starts it. If
 the commit is not on `origin/main`, or was not pushed, say so: a builder that
 branches from `origin/main`, as `baton-runner` does, will not see the spec
 until it lands there. See [`references/handoff-contract.md`](references/handoff-contract.md).

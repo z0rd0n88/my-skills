@@ -411,6 +411,22 @@ class Breaks(unittest.TestCase):
                 rep = run(text.replace("`/baton-runner` over §7.", cmd))
                 self.assertFalse(rep.failed, rep.render())
 
+    def test_start_here_leaving_a_buildable_phase_out_fails(self):
+        linear = self.three_phases("none", depends="Phase 2.", extra="",
+                                   waves="| 2 | 2 | one session | consumes 1 |\n| 3 | 3 | one session | x |\n")
+        for cmd, phase in (("`/baton-runner (phases 1 from §7)`.", 2),
+                           ("`/baton-runner (phases 1, 2 from §7)`.", 3),
+                           ("`/baton-runner (phases 1, 2 from §7)`, then `/baton-runner (phases 1 from §7)`.", 3),
+                           ("`/my-skills:baton-runner` (phases 1 from §7); resume with Phase 3 later.", 2)):
+            with self.subTest(cmd=cmd):
+                self.assertFails(linear.replace("`/baton-runner` over §7.", cmd), "build-plan",
+                                 f"no Start here command runs Phase {phase}")
+        no_command = linear.replace("`/baton-runner` over §7.", "one worktree per phase with `Agent`.")
+        rep = run(no_command)
+        self.assertFalse(any("no Start here command runs" in f for f in rep.render().splitlines()), rep.render())
+        rep = run(gate_phase_2(GOOD))
+        self.assertFalse(rep.failed, rep.render())
+
     def test_consumer_in_producer_wave_fails(self):
         self.assertFails(GOOD.replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"),
                          "build-plan", "Phase 2 builds on Phase 1")
