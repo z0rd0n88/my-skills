@@ -57,9 +57,10 @@ from guesswork:
 - **Risk early.** Among phases that could go in the same wave, put the one
   carrying the top row of the Risks table first. If it fails, it fails before
   the cheap work piles up on top of it.
-- A phase with a `Requires deployed:` line starts a new wave. Start here's
-  command stops before that wave, and says the wave may start only once the
-  named phases are live in production, not only merged.
+- A phase with a `Requires deployed:` line goes in a later wave than every
+  phase it names. Start here's command names only the phases in waves before
+  the first such phase, right after it as `(phases <list> from §7)`, and the same step says to resume with the
+  rest once the named phases are live in production, not only merged.
 - A strictly linear spec has one phase per wave. Say so in one line. Don't
   invent parallelism.
 
@@ -84,7 +85,8 @@ Review every phase with `dw-review` when it is installed, otherwise
 
 **Orchestration**, one line in Start here:
 
-- All waves single-phase → `/baton-runner` over §7's phases.
+- All waves single-phase → `/baton-runner` over §7's phases, except that a
+  `Requires deployed:` phase stops the list (see Waves).
 - A wave with parallel phases → one worktree per phase (`Agent` with
   `isolation: "worktree"`, or separate sessions via
   `remote-session-orchestration`), merged in wave order. A later wave starts

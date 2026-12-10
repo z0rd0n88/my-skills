@@ -367,6 +367,345 @@ class Breaks(unittest.TestCase):
         self.assertFails(text, "traceability", "no traceability matrix")
         self.assertFalse([i for i in kinds(run(text), "traceability") if "missing from" in i[3]])
 
+    # --- ledger (R11, R7) ---
+    L2_ROW = "| L-2 | Decision | Use S3, not GCS | user statement | corrected |"
+
+    def test_bold_ledger_id_is_checked(self):
+        for lid in ("**L-2**", "`L-2`", "_L-2_"):
+            with self.subTest(lid=lid):
+                self.assertFails(GOOD.replace(self.L2_ROW, f"| {lid} | Decision | Use S3, not GCS | inferred | open |"),
+                                 "ledger", "L-2 status")
+
+    def test_ledger_id_not_first_cell_fails(self):
+        self.assertFails(GOOD.replace(self.L2_ROW, "| 2 | L-2 | Decision | Use S3, not GCS | inferred | open |"),
+                         "ledger", "does not start with its L-<n> ID")
+
+    def test_missing_brief_fails(self):
+        self.assertFails(GOOD.replace("## 0. Brief", "## 0. Kickoff"), "ledger", "no '0. Brief'")
+
+    def test_word_user_does_not_close_a_decision(self):
+        for basis in ("default picked to spare the user a prompt", "user said so", "`src/x.py:3`",
+                      "probe 2026-12-10: GET https://api.example.com/v1/notes -> 200",
+                      "https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html"):
+            with self.subTest(basis=basis):
+                self.assertFails(GOOD.replace("| user statement | corrected |", f"| {basis} | corrected |"),
+                                 "ledger", "L-2 is a Decision")
+
+    def test_decision_kind_spelling_is_checked(self):
+        self.assertFails(GOOD.replace(self.L2_ROW, "| L-2 | **Decision** | Use S3, not GCS | `src/x.py:3` | corrected |"),
+                         "ledger", "L-2 is a Decision")
+        self.assertFails(GOOD.replace(self.L2_ROW, "| L-2 | Decision (scope) | Use S3, not GCS | `src/x.py:3` | corrected |"),
+                         "ledger", "L-2 Kind")
+
+    def test_basis_must_start_with_a_known_form(self):
+        for basis in ("skimmed at 10:30", "10:30 skim", "`10:30`", "probe pending", "GET request planned",
+                      "approval pending", "default picked to spare the user a prompt"):
+            with self.subTest(basis=basis):
+                self.assertFails(GOOD.replace("`src/store.py:12`", basis), "ledger", "L-1 basis")
+
+    def test_taught_basis_forms_pass(self):
+        assumption = ("`src/store.py:12` (`Store.root`)", "`src/server.ts:12`, skimmed", "`Makefile:12`",
+                      "probe 2026-12-10: GET https://api.example.com/v1/notes -> 200",
+                      "GET https://api.example.com/v1/notes returned 200 (2026-12-10)",
+                      "https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html",
+                      "[S3 PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)",
+                      "user: notes live in notes/", "Approve 2026-12-10 (Phase 4 gate)")
+        for basis in assumption:
+            with self.subTest(basis=basis):
+                rep = run(GOOD.replace("`src/store.py:12`", basis))
+                self.assertFalse(rep.failed, rep.render())
+        for basis in ("user: S3, not GCS", "User statement 2026-12-08 (interview)", "Approve 2026-12-10 (Phase 2 gate)",
+                      "Adjust 2026-12-10: S3, not GCS", "**user statement**"):
+            with self.subTest(basis=basis):
+                rep = run(GOOD.replace("| user statement | corrected |", f"| {basis} | corrected |"))
+                self.assertFalse(rep.failed, rep.render())
+        for row in ("| **L-2** | **Decision** | Use S3, not GCS | user statement | **corrected** |",
+                    "| `L-2` | Decision | Use S3, not GCS | user statement | corrected → DR-1 |"):
+            with self.subTest(row=row):
+                rep = run(GOOD.replace(self.L2_ROW, row))
+                self.assertFalse(rep.failed, rep.render())
+        self.assertFails(GOOD.replace(self.L2_ROW, "| L-2 | Decision | Use S3, not GCS | user statement | open → DR-1 |"),
+                         "ledger", "L-2 status")
+
+    # --- waiver blocks: (R1) ---
+    def test_waiver_blocks_ungated_phase_fails(self):
+        for blocks in ("blocks: Phase 1", "blocks: Phase 1, Phase 2", "**blocks:** Phase 1", "blocks: Phases 2 and 1"):
+            with self.subTest(blocks=blocks):
+                self.assertFails(gate_phase_2(GOOD).replace("blocks: Phase 2", blocks), "waiver", "Q-1 blocks Phase 1")
+
+    def test_waiver_must_name_a_blocked_phase(self):
+        for q in ("- Q-1: Which bucket?\n", "- Q-1: Which bucket? — blocks: FR-2\n",
+                  "- Q-1: Which bucket? — blocks: the Diff phase\n", "- Q-1: Which bucket? — blocks Phase 2\n"):
+            with self.subTest(q=q):
+                self.assertFails(gate_phase_2(GOOD).replace("- Q-1: Which bucket? — blocks: Phase 2\n", q),
+                                 "waiver", "names no phase")
+        self.assertFails(gate_phase_2(GOOD).replace("blocks: Phase 2", "blocks: Phase 2, Phase 9"),
+                         "waiver", "Phase 9, which §7 does not define")
+
+    def test_waiver_blocks_forms_pass(self):
+        for blocks in ("blocks: Phase 2 (FR-2)", "**blocks:** Phase 2"):
+            with self.subTest(blocks=blocks):
+                rep = run(gate_phase_2(GOOD).replace("blocks: Phase 2", blocks))
+                self.assertFalse(rep.failed, rep.render())
+        both = (gate_phase_2(GOOD).replace("- Depends on: none\n", "- Depends on: none\n- Gated on: Q-1\n")
+                .replace("  - AC-1.", "  - [gated: Q-1] AC-1.")
+                .replace("| 1 | 1 | one session | contract phase |\n", "")
+                .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
+        for blocks in ("blocks: Phases 1 and 2", "blocks: Phase 1, Phase 2", "blocks: Phase 1"):
+            with self.subTest(blocks=blocks):
+                rep = run(both.replace("blocks: Phase 2", blocks))
+                self.assertFalse(rep.failed, rep.render())
+
+    # --- Open Questions tables (R9) ---
+    def test_question_table_with_risk_column_fails(self):
+        self.assertFails(GOOD.replace("Open Questions\nNone.", "Open Questions\n| Question | Risk if unanswered |\n"
+                                      "|---|---|\n| Q-1: Which bucket? | Unresolved |\n\nNone."),
+                         "open-questions", "table row")
+        self.assertFails(GOOD.replace("Open Questions\nNone.", "Open Questions\n| Risks and questions | Status |\n"
+                                      "|---|---|\n| Which bucket? | open |\n\nNone."),
+                         "open-questions", "table row")
+
+    def test_question_hidden_in_risk_table_fails(self):
+        risk = "| Risk | Likelihood / Impact | Mitigation or contingency |\n|---|---|---|\n"
+        for row, q in (("| Q-1: Which bucket? | Unresolved | ask |", "Q-1"), ("| Which bucket? (Q-2) | high | ask |", "Q-2"),
+                       ("| bucket | `Q-1` | ask |", "Q-1")):
+            with self.subTest(row=row):
+                self.assertFails(GOOD.replace("Open Questions\nNone.", f"Open Questions\n{risk}{row}\n\nNone."),
+                                 "open-questions", f"Risks row names {q}")
+        rep = run(GOOD.replace("Open Questions\nNone.", f"Open Questions\n{risk}| Which bucket do we use? | high | ask |\n\nNone."))
+        self.assertTrue([i for i in kinds(rep, "open-questions") if i[0] == "REVIEW"], rep.render())
+
+    def test_risk_row_naming_waived_question_passes(self):
+        text = gate_phase_2(GOOD).replace(
+            "## 10. Open Questions\n", "## 10. Risks & Open Questions\n| Risk | Likelihood / Impact | Mitigation |\n"
+            "|---|---|---|\n| Waived Q-1 resolves to B | low / med | Phase 2 re-reads Q-1 |\n\n")
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+        self.assertFails(text.replace("Waived Q-1 resolves", "Q-3 resolves"), "open-questions", "Risks row names Q-3")
+
+    # --- secrets (R4); token-shaped literals are assembled so no secret scanner flags this file ---
+    OUTLINE = "- Outline: sync local notes to S3."
+
+    def with_line(self, extra):
+        return GOOD.replace(self.OUTLINE, f"{self.OUTLINE}\n- {extra}")
+
+    def test_env_secret_from_dotenv_fails(self):
+        self.assertFails(self.with_line("Default `DB_PASSWORD=hunter2`, from `.env:3`"), "secrets", "DB_PASSWORD")
+
+    def test_secret_shapes_fail(self):
+        for extra in ("key " + "AKIA" + "Z" * 16, "`-----BEGIN " + "RSA PRIVATE KEY-----`",
+                      "-----BEGIN " + "OPENSSH PRIVATE KEY-----", "token " + "gh" + "p_" + "a1" * 18,
+                      "github" + "_pat_" + "A1" * 12, "bot " + "xo" + "xb-1234567890-abcdef",
+                      "sk" + "_live_" + "a1" * 10, "AI" + "za" + "B" * 35, "sk" + "-ant-api03-" + "x" * 30,
+                      "DB `postgres://app:hunter2@db:5432/sync`", "`SYNC_API_KEY=\"abc123\"`",
+                      "export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI", "`SECRET_KEY=hunter2`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_secret_exemptions_cannot_hide_a_value(self):
+        for extra in ("`API_KEY=[redacted]hunter2`", "`API_KEY=env_hunter2`", "`API_KEY=settings-hunter2`",
+                      "`DB_PASSWORD=$ecretPass1`", "`SYNC_API_KEY=<hunter2>`", "`API_KEY=...hunter2`",
+                      "`API_KEY=${API_KEY:-hunter2}`", "`API_KEY=${API_KEY}hunter2`",
+                      "`postgres://app:[redacted]x@db/sync`", "`postgres://app:<pw>@db/sync`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_redacted_and_referenced_values_pass(self):
+        for extra in ("`DB_PASSWORD=[redacted]`, from `.env:3`", "`DB_PASSWORD=${DB_PASSWORD}`",
+                      "`API_KEY = os.environ[\"SYNC_API_KEY\"]` at `src/config.py:4`", "`API_KEY = settings.api_key`",
+                      "`API_KEY=***`", "`postgres://app:[redacted]@db:5432/sync`", "`postgres://app:${PGPASS}@db/sync`",
+                      "`postgres://localhost:5432/sync`", "`SyncClient(token: str, api_key: str = \"\")`",
+                      "`MAX_TOKENS=1024`", "`TOKEN_TTL=3600`", "`PASSWORD_MIN_LENGTH=12`",
+                      "`POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}`", "`git@github.com:org/repo.git`"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse(rep.failed, rep.render())
+                self.assertFalse(kinds(rep, "secrets"), rep.render())
+
+    def test_example_payload_secret_is_review_only(self):
+        rep = run(self.with_line("`POST /login {\"password\": \"correct horse\"}` returns 200"))
+        self.assertFalse(rep.failed, rep.render())
+        self.assertTrue(kinds(rep, "secrets"), rep.render())
+
+    def test_template_outcome_fails(self):
+        self.assertFails(GOOD.replace("- Outcome: only changed notes are uploaded.",
+                                      "- Outcome: <one sentence: what is true when this phase is done>"),
+                         "placeholder", "template token")
+
+    def test_template_token_bypasses_fail(self):
+        for old, new in (
+                ("- Non-goals: deletes.", "- Non-goals: <what this phase deliberately leaves alone>"),
+                ("then no put is issued (FR-2)", "then <observable, e.g. 404/empty> (FR-2)"),
+                ("then no put is issued (FR-2)", "then **<observable>** (FR-2)"),
+                ("- Outcome: only changed notes are uploaded.",
+                 "- Outcome: only changed notes\n  are uploaded, <and what else>."),
+                ("- Outcome: only changed notes are uploaded.", "- Outcome: <https: what is true when done>")):
+            with self.subTest(new=new):
+                self.assertFails(GOOD.replace(old, new), "placeholder", "template token")
+
+    def test_code_comparisons_and_autolinks_in_criteria_pass(self):
+        rep = run(GOOD.replace("then no put is issued (FR-2)",
+                               "then `diff()` returns `list<str>` with count < limit and size > 0, "
+                               "per <https://docs.example.com/put> (FR-2)"))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_bullet_manifest_fails(self):
+        text = GOOD.replace("| File | Create / Modify | Responsibility |\n|---|---|---|\n"
+                            "| `src/sync/client.py` | Create | S3 transport |\n"
+                            "| `src/sync/index.py:40-95` | Modify | manifest diffing |\n",
+                            "- `src/sync/client.py` — S3 transport\n- `src/sync/retry.py` — backoff policy\n")
+        self.assertFails(text, "manifest", "no file manifest")
+
+    def test_manifest_bypasses_fail(self):
+        for old, new, needle in (
+                ("| File | Create / Modify | Responsibility |\n|---|---|---|\n"
+                 "| `src/sync/client.py` | Create | S3 transport |\n"
+                 "| `src/sync/index.py:40-95` | Modify | manifest diffing |\n",
+                 "| File | Responsibility |\n|---|---|\n| `src/sync/client.py` | S3 transport |\n"
+                 "| `src/sync/index.py:40-95` | manifest diffing |\n", "no file manifest"),
+                ("| `src/sync/index.py:40-95` | Modify |", "| `src/sync/index.py:40-95`, `src/sync/retry.py` | Modify |",
+                 "`src/sync/retry.py` is owned by no phase"),
+                ("| `src/sync/index.py:40-95` | Modify | manifest diffing |\n",
+                 "| `src/sync/index.py:40-95` | Modify | manifest diffing |\n|  | Create | backoff policy |\n",
+                 "names no file"),
+                ("| `src/sync/index.py:40-95` | Modify | manifest diffing |\n",
+                 "| `src/sync/index.py:40-95` | Modify | manifest diffing |\n"
+                 "| `src/sync/retry.py` | Create | backoff policy |\n|---|---|---|\n",
+                 "`src/sync/retry.py` is owned by no phase"),
+                ("| `src/sync/index.py:40-95` | Modify | manifest diffing |\n",
+                 "| `src/sync/index.py:40-95` | Modify | manifest diffing |\n"
+                 "| File `src/sync/retry.py` | Create | backoff policy |\n",
+                 "`src/sync/retry.py` is owned by no phase")):
+            with self.subTest(new=new):
+                self.assertFails(GOOD.replace(old, new), "manifest", needle)
+
+    def test_change_spec_manifest_table_passes(self):
+        table = ("| File | Create / Modify / Delete | Responsibility |\n|---|---|---|\n"
+                 "| `src/sync/client.py` | Create | S3 transport |\n"
+                 "| `src/sync/index.py:40-95` (`diff`) | Modify | manifest diffing |\n")
+        text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n## 4. Requirements")
+                .replace("### File manifest\n| File | Create / Modify | Responsibility |\n|---|---|---|\n"
+                         "| `src/sync/client.py` | Create | S3 transport |\n"
+                         "| `src/sync/index.py:40-95` | Modify | manifest diffing |\n", "")
+                .replace("## 7. Implementation Plan\n", "## 7. Implementation Plan\n" + table))
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+        self.assertFalse(kinds(rep, "manifest"), rep.render())
+
+    def test_loose_depends_on_fails(self):
+        self.assertFails(GOOD.replace("- Depends on: Phase 1\n", "- Depends on: the Client phase\n"),
+                         "phase-shape", "Depends on")
+
+    def test_depends_on_bypasses_fail(self):
+        for new in ("- Depends on: Phase 1 and the Client phase\n",
+                    "- Depends on: Phase 1\n  and the Client phase\n",
+                    "- **Depends on:** the Client phase\n",
+                    "- Depends on: Phase 1\n- Depends on: Phase one\n"):
+            with self.subTest(new=new):
+                self.assertFails(GOOD.replace("- Depends on: Phase 1\n", new), "phase-shape", "Depends on")
+
+    def test_taught_phase_ref_forms_parse(self):
+        for value, want in (("none", set()), ("None.", set()), ("Phase 1", {1}), ("**Phase 1**", {1}),
+                            ("`Phase 1`", {1}), ("Phases 1 and 2", {1, 2}), ("Phases 1, 2 and 4", {1, 2, 4}),
+                            ("Phase 1, Phase 3", {1, 3}), ("Phases 1-3", {1, 2, 3})):
+            self.assertEqual(cs.phase_refs(value), want, value)
+        for value in ("the Diff phase", "Phase one", "Phase 1 (client)", ""):
+            self.assertIsNone(cs.phase_refs(value), value)
+        rep = run(GOOD.replace("- Depends on: Phase 1\n", "- Depends on: **Phase 1**.\n"))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_unbackticked_consumes_fails(self):
+        self.assertFails(GOOD.replace("Consumes: `SyncClient.put`", "Consumes: SyncClient.put from src/sync/client.py"),
+                         "interfaces", "outside backticks")
+
+    def test_consumes_bypasses_fail(self):
+        for new in ("Consumes: `SyncClient.put` and AuthError",
+                    "Consumes:\n    - `SyncClient.put`\n    - AuthError from `src/sync/client.py`",
+                    "Consumes: **SyncClient.put**", "Consumes: from Phase 1"):
+            with self.subTest(new=new):
+                self.assertFails(GOOD.replace("Consumes: `SyncClient.put`", new), "interfaces", "outside backticks")
+
+    def test_taught_consumes_forms_pass(self):
+        for new in ("Consumes: `SyncClient.put` from `src/sync/client.py`",
+                    "Consumes:\n    - `SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`",
+                    "Consumes: `from src.sync.client import SyncClient`"):
+            with self.subTest(new=new):
+                rep = run(GOOD.replace("Consumes: `SyncClient.put`", new))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_files_line_counts_every_path(self):
+        many = " and ".join(f"`src/m{i}.py`" for i in range(11))
+        self.assertFails(GOOD.replace("— diffing\n", "— diffing\n  - Modify: " + many + " — fan-out\n"),
+                         "sizing", "touches 12 files")
+
+    def test_files_line_bypasses_fail(self):
+        shared = (GOOD.replace("Consumes: `SyncClient.put`", "Consumes: none")
+                  .replace("- Depends on: Phase 1\n", "- Depends on: none\n")
+                  .replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"))
+        for c1, c2 in (("`src/sync/client.py` and `src/shared.py`", "`src/sync/index.py:40-95` and `src/shared.py`"),
+                       ("`src/sync/client.py`, `src/shared.py`", "`src/sync/index.py:40-95`, `src/shared.py`"),
+                       ("src/sync/client.py, src/shared.py", "src/sync/index.py:40-95 & src/shared.py")):
+            with self.subTest(c1=c1):
+                text = (shared.replace("Create: `src/sync/client.py` — transport", f"Create: {c1} — transport")
+                        .replace("Modify: `src/sync/index.py:40-95` — diffing", f"Modify: {c2} — diffing"))
+                self.assertFails(text, "build-plan", "both change `src/shared.py`")
+        self.assertFails(GOOD.replace("| Modify | manifest diffing |\n",
+                                      "| Modify | manifest diffing |\n| `src/sync/retry.py` | Create | backoff |\n")
+                         .replace("— diffing\n", "— diffing, and `src/sync/retry.py`\n"),
+                         "manifest", "`src/sync/retry.py` is owned by no phase")
+
+    def test_symbol_after_path_is_not_a_file(self):
+        text = (GOOD.replace("  - Modify: `src/sync/index.py:40-95` — diffing",
+                             "  - Modify: `src/sync/index.py:40-95` (`diff`) — diffing, see `SyncClient.put`"))
+        rep = run(text)
+        self.assertFalse(rep.failed or kinds(rep, "manifest"), rep.render())
+
+    def test_required_phase_in_same_wave_fails(self):
+        text = (GOOD.replace("Consumes: `SyncClient.put`", "Consumes: none")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n- Requires deployed: Phase 1\n")
+                .replace(WAVES, "| 1 | 1, 2 | one session | both |\n"))
+        self.assertFails(text, "build-plan", "put it in a later wave than Phase 1")
+
+    def test_requires_deployed_bypasses_fail(self):
+        base = (GOOD.replace("Consumes: `SyncClient.put`", "Consumes: none")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n- Requires deployed: Phase 1\n"))
+        self.assertFails(base.replace(WAVES, "| 1 | 2 | one session | x |\n| 2 | 1 | one session | y |\n"),
+                         "build-plan", "later wave than Phase 1")
+        self.assertFails(base.replace("Requires deployed: Phase 1", "Requires deployed: **Phase 1**")
+                         .replace(WAVES, "| 1 | 1, 2 | one session | both |\n"),
+                         "build-plan", "later wave than Phase 1")
+        gated = (base.replace("## 10. Open Questions\nNone.\n", WAIVED_Q1.replace("Phase 2", "Phase 1"))
+                 .replace("- Depends on: none\n- Outcome", "- Depends on: none\n- Gated on: Q-1\n- Outcome")
+                 .replace("- Non-goals: retries.\n- Depends on: none\n", "- Non-goals: retries.\n- Depends on: none\n- Gated on: Q-1\n")
+                 .replace("  - AC-1.", "  - [gated: Q-1] AC-1.")
+                 .replace(WAVES, "| 1 | 2 | one session | x |\n")
+                 .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
+        self.assertFails(gated, "build-plan", "but Phase 1 is in no wave")
+        self.assertFails(base.replace("Requires deployed: Phase 1", "Requires deployed: the Client phase"),
+                         "phase-shape", "Requires deployed")
+        self.assertFails(GOOD.replace("- Depends on: none\n", "- Depends on: none\n- Requires deployed: Phase 2\n"),
+                         "phase-shape", "name an earlier phase")
+
+    def test_start_here_runs_required_phase_fails(self):
+        text = GOOD.replace("- Depends on: Phase 1\n", "- Depends on: Phase 1\n- Requires deployed: Phase 1\n")
+        self.assertFails(text, "build-plan", "Start here runs Phase 1 and Phase 2 in one command")
+
+    def test_start_here_bypasses_fail(self):
+        text = GOOD.replace("- Depends on: Phase 1\n", "- Depends on: Phase 1\n- Requires deployed: Phase 1\n")
+        for cmd in ("`/baton-runner` (phases 1-2 from §7).", "`/baton-runner` (phases 1-N from §7).",
+                    "`/baton-runner` over §7 (stop before Phase 2).", "Run /baton-runner over §7.",
+                    "`big-next-job` with this spec as the brief.",
+                    "`/baton-runner docs/specs/sync.md` (phases 1 and 2)."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(text.replace("`/baton-runner` over §7.", cmd), "build-plan", "in one command")
+
+    def test_start_here_that_stops_passes(self):
+        text = (GOOD.replace("- Depends on: Phase 1\n", "- Depends on: Phase 1\n- Requires deployed: Phase 1\n")
+                .replace("`/baton-runner` over §7.", "`/baton-runner` (phase 1 from §7). Stop there: Phase 2 "
+                         "starts only once Phase 1 is live in production, then `/baton-runner` (phase 2 from §7)."))
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+
     def test_not_a_spec(self):
         with self.assertRaises(ValueError):
             run("# Notes\n\nnothing here\n")

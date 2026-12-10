@@ -72,10 +72,12 @@ than plausible-sounding.
      that could change state, send something, cost money, or use production
      credentials needs the user's yes first (`AskUserQuestion`); "needs a
      mutating call" is a valid stated cost; the absence claim stays an Open
-     Question. Redact secrets from any probe output you record.
+     Question.
 3. **Persist before you polish.** The spec file exists on disk from the moment
    the blueprint is approved (Phase 3, step 1). A spec that lives only in the
-   conversation is lost to compaction.
+   conversation is lost to compaction. Handoff pushes it, so never copy a
+   value from a secret or gitignored file into it: write the variable name,
+   not its value. Redact any credential, probe output included.
 4. **Recommend, then ask.** On a real roadblock, stop — but never with a bare
    question. Give your professional recommendation, the reasoning, and the full
    option set. Prefer `AskUserQuestion` when the options are crisp.
@@ -138,12 +140,12 @@ repo already answers. Save the deep reading for Phase 1.
 
    - An **assumption** is something you believe is true. A **decision** is a
      choice you made for the user, such as a default, a scope cut, or a split.
-   - **Basis** is a `path:line` you read, a statement from the user, or
-     "inferred". "Inferred" is allowed here. It is not allowed in the spec.
+   - **Basis** is a `path:line` you read, a probe or docs URL you recorded, a
+     statement from the user, or "inferred" (allowed here, not in the spec).
    - **Status** starts as `open`. Each row later becomes `confirmed` (the user
-     agreed, or code you read proves an Assumption) or `corrected` (rewrite
-     the statement to the corrected version and keep the row). Only the user
-     closes a Decision row.
+     agreed, or code, a probe or docs prove an Assumption) or `corrected`
+     (rewrite the statement to the corrected version and keep the row). Only
+     the user closes a Decision row.
 3. **Interview.** One round of at most 5 questions, using `AskUserQuestion`
    when the options are crisp. Ask about decisions only. Look up facts in
    Phase 1 (Ground rule 2, and the fact-vs-decision triage below). Each
@@ -169,8 +171,7 @@ Build a complete mental model *before* proposing anything.
   exploration agents on **distinct angles** — similar existing features,
   architecture and conventions, test patterns — rather than one generic pass;
   each angle a pass misses is a pattern the draft later invents instead of
-  follows. Record `path:line` as you go; re-deriving them later costs more
-  than noting them now.
+  follows. Record `path:line` as you go.
   Two checks while exploring:
   - **Prior decisions.** Scan `docs/adr/`, prior specs, and `CONTEXT.md` for
     settled decisions the concept touches. A new spec that silently
@@ -180,10 +181,9 @@ Build a complete mental model *before* proposing anything.
     behaviour that does not exist.
 - **Identify.** Primary goal, target users, and success metrics.
 - **Research.** Only where facts are missing — vendor MCP servers and
-  project-local vendor skills **first** (they are already configured for this
-  repo and are routinely left untouched for whole runs), then library docs,
-  prior art (`gh search`), standards, feasibility. When the fact is
-  load-bearing, probe the live API rather than reading about it.
+  project-local vendor skills **first**, then library docs, prior art
+  (`gh search`), standards, feasibility. When the fact is load-bearing, probe
+  the live API rather than reading about it.
 - **Clarify.** Where intent or outcome is still ambiguous after the Phase 0
   interview, ask **targeted, specific** questions. Don't repeat ones the
   interview settled. Turn each `open` Assumption row into a cited `confirmed` or a
@@ -250,8 +250,8 @@ Only after approval.
    and why it lost**, and the consequences accepted.
 4. **Lock the decomposition before phasing.** Write the file manifest first —
    every file created, modified, or deleted, and what each is responsible for.
-   In the net-new template this is §5's manifest table; in a change spec, list
-   the full file set at the top of §7 before drawing phases. Either way the
+   In the net-new template this is §5's manifest table; in a change spec, the
+   same table opens §7, before any phase is drawn. Either way the
    phases fall out of the manifest, not the reverse.
 5. **Give every phase its interface block.** `Consumes` and `Produces`, with
    exact names, parameter types, and return types. A dependency edge without
@@ -326,11 +326,12 @@ bullet marked *(script)* and part of those marked *(script, partly)*. Fix
 each `FAIL`, or on exit 2 the error it prints, and re-run until it exits 0;
 give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 
-- *(script)* `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][A-Za-z -]*>|\.\.\.' <spec>` — disposition
+- *(script)* `grep -nE 'TBD|TODO|FIXME|\bXXX\b|<[A-Za-z][^<>]*>|\.\.\.' <spec>` — disposition
   every hit: a real placeholder to fill, a template token to remove, or a
   legitimate literal to keep (a generic like `Promise<void>`, an example
-  payload like `{"error": "..."}`). Only the first two require action; state
-  which each hit is.
+  payload like `{"error": "..."}`). Only the first two require action, and a
+  `<...>` outside backticks in a phase's Outcome, Non-goals, or criteria is
+  never a literal (the script fails it; autolinks aside); state which each hit is.
 - *(script, partly)* **Semantic placeholders too**. The script flags the
   common phrasings; read for the rest: "add appropriate error handling",
   "handle edge cases", "similar to Phase N", "decide during implementation".
@@ -344,8 +345,8 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
   named in a phase appears in the file manifest or an earlier phase's
   `Produces`.
 - *(script)* Every `FR-<n>` (or `D<n>` in a change spec) appears in at least one
-  acceptance criterion, and every file in the manifest appears in exactly one
-  owning phase — the sanctioned exception being entries an
+  acceptance criterion, and every file in the manifest table (required)
+  appears in exactly one owning phase — the sanctioned exception being entries an
   expand → migrate → contract or prefactor phase group explicitly shares.
 - *(script)* **Both directions.** Every `AC-<phase>.<n>` but a `[constraint]` one cites at least one FR or `D<n>` the spec defines —
   an orphan criterion is scope creep or a goal dressed as a check.
@@ -371,14 +372,16 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
   acceptance-criteria block).
 - *(script)* Every phase carries a one-sentence Outcome and explicit non-goals — with the
   criteria themselves, the three hard requirements `baton-runner` grades on.
-- *(script)* Every `WAIVED` open question names the phases it gates, and each gated phase
-  carries a matching `Gated on: Q-<n>` line.
+- *(script)* Every `WAIVED` open question names the phases it gates after `blocks:` (`Phase <n>`),
+  and each of them carries a matching `Gated on: Q-<n>` line.
 - *(script, partly)* **Ledger closed.** Every row in §0 is `confirmed` or `corrected`, and its
-  Basis is a `path:line` or a user statement (always a user statement for a
+  Basis starts with a form template §0 lists (the user's word for a
   Decision row), never "inferred". A row nobody could settle becomes an Open
   Question. Every Decision row that is a major decision points to its `DR-<n>`.
   Every row added after Phase 2 has gone to the user, one line each, and its
   Basis records their Approve or Adjust.
+- *(script, partly)* No credential in the spec: a secret-shaped value
+  fails; write `[redacted]` and cite where the value lives.
 - Every dependency carries a version you verified.
 - *(script)* **Open Questions is empty** — see "Unanswered questions block the
   handoff" above.
@@ -412,21 +415,26 @@ a one-screen **Build Plan** section to the spec, following
   the riskiest phase early.
 - **Routing.** For each phase, name the skill or agent that builds it and the
   one that reviews it, using only what is installed in this session.
-- **Start here.** The worktree, the command that starts wave 1, and the
+- **Start here.** The worktree, the command that starts wave 1 (it stops
+  before any `Requires deployed:` phase; see the reference), and the
   checkpoint criteria that gate wave 2.
 
 The Build Plan adds no requirement or decision. If drawing the waves shows that
 §7 is wrong, fix §7 and re-run Phase 4's checks. Run `scripts/check-spec.py` again once
-the plan is in: it fails a buildable phase with no wave or no Routing row, and a
-gated phase placed in a wave.
+the plan is in: it fails a buildable phase with no wave or no Routing row, a
+gated phase placed in a wave, and a `Requires deployed:` phase placed no later
+than a phase it names, and a Start here command that runs past one.
 
 ### Handoff
 
-Commit the spec and push the current branch, then tell the user the spec path, the commit
-SHA, the first wave, and the one command that starts it. If the commit is not
-on `origin/main`, or the push failed, say so: a builder that branches from
-`origin/main`, as `baton-runner` does, will not see the spec until it lands
-there. See [`references/handoff-contract.md`](references/handoff-contract.md).
+Commit the spec file alone, on a new branch if HEAD is the default branch:
+`git add <spec>`, then `git commit -m "<msg>" -- <spec>`. If
+`git log HEAD --not --remotes` then lists any other commit, ask the user
+(`AskUserQuestion`) before pushing it too. Push, then tell the user the spec
+path, the commit SHA, the first wave, and the one command that starts it. If
+the commit is not on `origin/main`, or was not pushed, say so: a builder that
+branches from `origin/main`, as `baton-runner` does, will not see the spec
+until it lands there. See [`references/handoff-contract.md`](references/handoff-contract.md).
 
 ## Checklist
 

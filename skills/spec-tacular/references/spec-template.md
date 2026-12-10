@@ -32,11 +32,13 @@ A one-screen orientation for the reader. It comes first and is kept short.
 
   | ID | Kind | Statement | Basis | Status |
   |---|---|---|---|---|
-  | L-<n> | Assumption \| Decision | <one line> | <`path:line` or user statement> | confirmed \| corrected |
+  | L-<n> | Assumption \| Decision | <one line> | <`path:line`, probe, docs URL or user statement> | confirmed \| corrected |
 
-  No row is `open` and no Basis says "inferred"; a Decision row's Basis is
-  the user's statement. A row nobody could settle belongs in Open Questions
-  instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
+  No row is `open` and no Basis says "inferred". A Basis starts with
+  `user statement`, `user:`, `Approve` or `Adjust`; an Assumption row's may
+  instead start with a backticked `path:line`, `probe <date>:` and the
+  read-only request, or a docs URL. A row nobody could settle belongs in
+  Open Questions instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
   user approved them, the approval date, each Adjust made at that gate, and
   each later Approve or Adjust for a DR that departs from a decision here,
@@ -80,7 +82,8 @@ solution runs in.
 ### Global constraints
 Project-wide rules every phase inherits — version floors, dependency limits,
 naming and copy rules, platform requirements — one line each, **with exact
-values, verbatim**. Not "use a recent Python"; `python >= 3.11`.
+values, verbatim** (a credential as `[redacted]`, cited; SKILL.md, Ground rule
+3). Not "use a recent Python"; `python >= 3.11`.
 
 Every phase's requirements implicitly include this block. But when a spec is
 too large to send whole, the pipeline extracts **the acceptance-criteria block
@@ -170,8 +173,9 @@ orchestrator will spawn**, so give every one of them this shape:
   - Modify: <exact/path/to/existing.py:123-145> (<Symbol>, if the lines sit in one) — <what changes>
   - Test:   <tests/exact/path/to/test.py>
 - Interfaces:
-  - Consumes: <exact signatures this phase relies on from earlier phases,
-    with the import path each symbol lives at, or "none">
+  - Consumes: <each exact signature this phase relies on from earlier phases,
+    in backticks, with the backticked path it is imported from
+    (`put(key: str) -> ETag` from `src/sync/client.py`), or "none">
   - Produces: <exact function/class names, parameter and return types that
     later phases will call — plus error modes, invariants, and ordering
     constraints callers must honor, or "none">
@@ -179,11 +183,11 @@ orchestrator will spawn**, so give every one of them this shape:
   an off-by-one trap — or omit the line>
 - Complexity: <mechanical | integration | design-judgment — or omit>
 - Non-goals: <what this phase deliberately leaves alone>
-- Depends on: <earlier phase, or "none">
+- Depends on: <"Phase <n>", comma-separated for several, or "none">
 - Gated on: <each waived Q-<n> this phase, or a phase it consumes from or
   depends on, cannot build without — or omit the line>
-- Requires deployed: <the phases that must be live in production, not only
-  merged, before this one starts — or omit the line>
+- Requires deployed: <"Phase <n>" for each phase that must be live in production,
+  not only merged, before this one starts — or omit the line>
 - Acceptance criteria:
   - AC-<n>.1: <a check that returns PASS or FAIL>
   - AC-<n>.2: …
@@ -304,7 +308,7 @@ The sole exception is a question the user explicitly waives. Keep it here,
 marked, and name what it gates:
 
 ```
-- Q-<n>: <question> — blocks: <phase / requirement>
+- Q-<n>: <question> — blocks: Phase <n>[, Phase <m>] (<requirement it holds up>)
   WAIVED <date> by user: <why deferred, and what would close it>
   Options considered: <A — pros/cons; B — pros/cons>
   Recommendation: <A or B, with the reason>

@@ -128,11 +128,12 @@ Three phrasing rules on top of the pattern:
 
 End the run by committing and pushing the spec (SKILL.md, "Handoff"), then
 telling the user the spec path, the commit SHA, the first wave from the Build
-Plan, and the command that starts it:
+Plan, and Start here's command, which stops before any `Requires deployed:`
+phase (build-plan.md, "Waves"):
 
 ```
-docs/specs/<slug>.md is ready (commit <sha>). Build Plan: 3 waves; wave 2 runs phases 2 and 3 in parallel.
-Start:  /baton-runner  (phases 1-N from §7)
+docs/specs/<slug>.md is ready (commit <sha>). Build Plan: 3 waves, one phase each.
+Start:  /baton-runner  (phases 1-N from §7; only those before a Requires deployed: phase's wave)
 ```
 
 A spec with user-waived open questions is **partial**, never "ready" — report
