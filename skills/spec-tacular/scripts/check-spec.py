@@ -24,24 +24,99 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 H2 = re.compile(r"^##\s+(?:(\d+)\.\s+)?(.+?)\s*$")
-PHASE = re.compile(r"^###\s+Phase\s+(\d+)\b")
+PHASE = re.compile(r"^###\s+Phase\s+(\d+)(?![\w.])")
+NEAR_PHASE = re.compile(r"^###\s+phase\s*\d", re.IGNORECASE)
 DR_HEAD = re.compile(r"^###\s+DR-(\d+)\b")
 D_HEAD = re.compile(r"^###\s+D(\d+)\b")
-AC_DEF = re.compile(r"^\s*[-*]\s+(?:\[gated:\s*(Q-\d+)\]\s*)?\**AC-(\d+)\.(\d+)\**\s*:")
+AC_DEF = re.compile(r"^\s*[-*]\s+((?:\[[^\]]*\]\s*)*)[*`]*AC-(\d+)\.(\d+)[*`]*\s*:")
 AC_ANY = re.compile(r"\bAC-(\d+)\.(\d+)\b")
 FR_ANY = re.compile(r"\bFR-(\d+)\b")
+# a requirement ID: FR-<n>, or NFR-<n> for a numbered non-functional target (template §4)
+REQ_ANY = re.compile(r"\b(N?FR)-(\d+)\b")
+# a label that opens a non-functional block: a heading, a list item, or bold text with a separator
+NFR_LABEL = re.compile(
+    r"^(\s*)(#{2,6}\s+(?:\d+(?:\.\d+)*\.?\s+)?|[-*+]\s+)?[*_]*non[- ]?functional(?:\s+requirements?)?\b[*_]*"
+    r"\s*(?:([:—–]|-(?=\s))[*_]*)?\s*(.*?)\s*$", re.IGNORECASE)
+NFR_LED = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\|\s*)?[*_`]*NFR-\d+\b")
+LIST_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
+# §0's Base commit line, with a 7-40 character hex SHA as its value
+BASE_COMMIT = re.compile(r"^\s*(?:[-*+]\s+)?[*_]*base commit[*_]*\s*(?:[:—–]|-\s)\s*[*_]*\s*`?[0-9a-f]{7,40}\b",
+                         re.IGNORECASE)
 Q_DEF = re.compile(r"^\s*[-*]\s+(Q-\d+)\s*:")
-L_ROW = re.compile(r"^\|\s*(L-\d+)\s*\|")
+L_ROW = re.compile(r"^\s*\|\s*[*_`]*(L-\d+)[*_`]*\s*\|")
+L_ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+[*_`]*L-\d+\b")
+L_CELL = re.compile(r"[*_`]*L-\d+[*_`]*")
+# a ledger Basis must start with one of these; FACT_BASIS only for an Assumption row
+USER_BASIS = re.compile(r"(?:user statement|user\s*:|approved?\b|adjust(?:ed)?\b)", re.IGNORECASE)
+FACT_BASIS = re.compile(
+    r"`[^`\s]*[A-Za-z][^`\s]*:\d+(?:[-,]\d+)*`"  # `path:line`
+    r"|probe \d{4}-\d{2}-\d{2}\b"  # probe <date>: <request> -> <result>
+    r"|(?:GET|HEAD|OPTIONS) <?https?://"  # the read-only request itself
+    r"|<?https?://|\[[^\]]+\]\(https?://",  # a docs URL, bare or as a link
+    re.IGNORECASE,
+)
+Q_BLOCKS = re.compile(r"\bblocks\b[*_]*\s*:(.*)", re.IGNORECASE)
+PHASE_LIST = re.compile(r"\bPhases?\s+(\d+(?:\s*(?:,|&|and)\s*\d+)*)", re.IGNORECASE)
+SECRET_SHAPES = [
+    ("private key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
+    ("AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}|\bgithub_pat_\w{22,}")),
+    ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("Stripe live key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{16,}")),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
+    ("API key (sk-...)", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}")),
+    ("JWT", re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.")),
+]
+SECRET_ASSIGN = re.compile(
+    r"\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|token|access_key|private_key"
+    r"|credentials?))\b[\"']?\s*(=(?!=)|:)\s*"
+    r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|[^\s\"'`,;)}]*)(?=[\s\"'`,;)}]|$))",
+    re.IGNORECASE,
+)
+URL_CRED = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@`<>]+:([^/\s@`]+)@", re.IGNORECASE)
+# a credential in a URL query, or after an Authorization scheme; judged by its shape (opaque())
+URL_QUERY_CRED = re.compile(
+    r"[?&](?:sig|signature|x-amz-signature|x-goog-signature|token|access_token|id_token|refresh_token"
+    r"|api[_-]?key|password|passwd|pwd|client_secret|secret)=([A-Za-z0-9%+/=_.~-]{12,})", re.IGNORECASE)
+AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic))\s+([A-Za-z0-9._~+/-]{16,}=*)")
+# a key that names a credential, not a page or cursor token; its opaque value fails whatever the case
+CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|access_key|private_key"
+                      r"|credentials?)|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-])?token",
+                      re.IGNORECASE)
+# values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
+NOT_SECRET = re.compile(r"|\[redacted\]|\*{3,}|…|\.\.\.|none|null|nil|true|false", re.IGNORECASE)
+SECRET_REF = re.compile(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*(?![\w-])"
+                        r"|(?:os\.environ|os\.getenv|getenv|process\.env|System\.getenv|ENV|env|settings|config)[.\[(]")
+CELL_SPLIT = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^\s*(```|~~~)")
 CODE_SPAN = re.compile(r"`[^`]*`")
-PATH_CELL = re.compile(r"`([^`\s]+\.[A-Za-z0-9]+|[^`\s]+/)(?::[\d,\-]+)?`")
-FILE_LINE = re.compile(
-    r"^\s*[-*]\s+(Create|Modify|Delete|Test)\s*:\s*`?([^`\s]+?)(?::[\d,\-]+)?`?(?:\s|$)"
-)
+FILE_LINE = re.compile(r"^\s*[-*]\s+(Create|Modify|Delete|Test)\s*:\s*(.*)$")
+FILE_TOKEN = re.compile(r"`([^`\s]+?)(?::[\d,\-]+)?`|([^\s`,(][^\s`,]*?)(?::[\d,\-]+)?(?=[\s,]|$)")
+FILE_SEP = re.compile(r"\s*(?:(?:,|&|\+|\band\b)\s*)*")
+MANIFEST_KIND = re.compile(r"^[*_`\s]*(create|modify|delete)\b", re.IGNORECASE)
+DEPENDS = r"[*_]*depends on[*_]*"
+REQUIRES = r"[*_]*requires deployed[*_]*"
+PHASE_NUM = r"\d+(?:\s*[-–]\s*\d+)?"
+PHASE_LIST = re.compile(
+    rf"phases?\s+{PHASE_NUM}(?:\s*(?:,\s*(?:and\s+)?|&\s*|and\s+)(?:phases?\s+)?{PHASE_NUM})*", re.IGNORECASE)
+CONSUMES_WORDS = {"none", "nothing", "from", "in", "at", "and", "via", "phase", "phases"}
+# an orchestrator named in Start here, with or without '/' and a plugin prefix; a path is not one
+COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner(?:-managed)?|big-next-job|spec-to-test-development)"
+                     r"(?![\w/-]|\.\w)")
+# what may sit between the command and its phase list: spaces, backticks, bold marks, a spec path
+SCOPE_SKIP = re.compile(r"[\s`*_]+|[^\s`()*]*[/.][^\s`()*]*")
+SCOPE_LIST = r"(?:\d+|N)\b(?:\s*(?:[-–]|,\s*(?:and\s+)?|&|and\s)\s*(?:phases?\s+)?(?:\d+|N)\b)*"
+COMMAND_SCOPE = re.compile(
+    rf"\(\s*phases?\s+({SCOPE_LIST})(?:\s+from\s+§\s*7)?\s*\)|(?:(?:over|for|on)\s+)?phases?\s+({SCOPE_LIST})",
+    re.IGNORECASE)
 LEAD_NAME = re.compile(r"[A-Za-z_][\w.]*")
 
 HARD_TOKENS = re.compile(r"\b(TBD|TODO|FIXME|XXX)\b")
-SOFT_TOKENS = re.compile(r"<[A-Za-z][A-Za-z -]*>|\.\.\.|…")
+# a token with no word after it reads as a placeholder; "the TODO app" does not
+HARD_ALONE = re.compile(r"\b(TBD|TODO|FIXME|XXX)\b(?=\s*(?:$|[^\w\s]))")
+SOFT_TOKENS = re.compile(r"<[A-Za-z][^<>\n]*>|\.\.\.|…")
+# a template token left in prose; an autolink is not one
+TEMPLATE_TOKEN = re.compile(r"<(?!https?://[^\s<>]+>|mailto:[^\s<>]+>)[A-Za-z][^<>\n]*>")
 SEMANTIC = [
     r"appropriate error handling",
     r"add (?:appropriate |proper )?validation",
@@ -73,10 +148,33 @@ class Phase:
     consumes: list[tuple[int, str]] = field(default_factory=list)
     produces_text: str = ""
     gated_on: set[str] = field(default_factory=set)
+    depends: set[int] = field(default_factory=set)
+    requires: set[int] = field(default_factory=set)
+    bad_refs: list[tuple[int, str, str]] = field(default_factory=list)
+    restated: int = 0
 
     def has(self, label: str) -> bool:
-        pat = re.compile(rf"^\s*[-*]\s+{label}\s*:", re.IGNORECASE)
-        return any(pat.match(t) for _, t in self.lines)
+        return self.text(label) is not None
+
+    def blocks(self, label: str) -> list[list[tuple[int, str]]]:
+        """Each '<label>:' line (what follows the colon), with the lines indented under it."""
+        pat = re.compile(rf"^(\s*)[-*]\s+{label}\s*:(.*)", re.IGNORECASE)
+        out = []
+        for k, (ln, t) in enumerate(self.lines):
+            m = pat.match(t)
+            if m:
+                blk = [(ln, m.group(2))]
+                for nln, nxt in self.lines[k + 1:]:
+                    if not nxt.strip() or len(nxt) - len(nxt.lstrip()) <= len(m.group(1)):
+                        break
+                    blk.append((nln, nxt))
+                out.append(blk)
+        return out
+
+    def text(self, label: str) -> str | None:
+        """What follows '<label>:', plus the lines indented under it; None if no such line."""
+        b = self.blocks(label)
+        return " ".join(t.strip() for _, t in b[0]).strip() if b else None
 
 
 class Report:
@@ -142,18 +240,48 @@ def check_placeholders(lines: list[str], rep: Report) -> None:
             in_fence = not in_fence
             continue
         prose = "" if in_fence else strip_code(raw)
-        hard = HARD_TOKENS.search(prose)
+        hard = HARD_ALONE.search(prose)
         if hard:
-            rep.fail("placeholder", i, f"'{hard.group(0)}' in prose; fill it in")
+            rep.fail("placeholder", i, f"'{hard.group(0)}' in prose; fill it in, or put a literal in backticks")
         elif HARD_TOKENS.search(raw):
             tok = HARD_TOKENS.search(raw).group(0)
-            rep.review("placeholder", i, f"'{tok}' inside code; a literal or a placeholder?")
+            rep.review("placeholder", i, f"'{tok}' in code or before a word; a literal or a placeholder?")
         sm = SEMANTIC_RE.search(prose)
         if sm:
             rep.fail("placeholder", i, f"deferred decision: '{sm.group(0)}'")
         if SOFT_TOKENS.search(raw) and not HARD_TOKENS.search(raw):
             tok = SOFT_TOKENS.search(raw).group(0)
             rep.review("placeholder", i, f"'{tok}': template token, or a real literal?")
+
+
+def file_paths(rest: str) -> list[str]:
+    """Every path a Files line or manifest cell names before its description: the
+    first, and each further one joined by ',', '&', '+', 'and' or a space."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        m = FILE_TOKEN.match(rest, pos)
+        if not m:
+            return out
+        tok = m.group(1) or m.group(2)
+        if out and m.group(1) is None and not re.search(r"/|\.\w+$", tok):
+            return out
+        out.append(tok)
+        pos = FILE_SEP.match(rest, m.end()).end()
+
+
+def phase_refs(value: str) -> set[int] | None:
+    """Phases a 'Depends on:' or 'Requires deployed:' value names; None unless it is
+    'none' or 'Phase <n>', comma-separated for several."""
+    v = re.sub(r"[*_`\"]", "", value).strip().rstrip(".").strip()
+    if v.lower() == "none":
+        return set()
+    if not PHASE_LIST.fullmatch(v):
+        return None
+    out: set[int] = set()
+    for a, b in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", v):
+        out |= set(range(int(a), int(b or a) + 1))
+    return out or None
 
 
 def parse_phases(lines: list[str], start: int, end: int) -> list[Phase]:
@@ -188,30 +316,79 @@ def parse_phases(lines: list[str], start: int, end: int) -> list[Phase]:
                 cur.consumes.append((i + 1, span.strip("`")))
         elif mode == "produces":
             cur.produces_text += raw + "\n"
-        g = re.search(r"gated on\s*:\s*(Q-\d+)", raw, re.IGNORECASE)
+        g = re.search(r"gated on\s*:(.*)", raw, re.IGNORECASE)
         if g:
-            cur.gated_on.add(g.group(1))
+            cur.gated_on |= set(re.findall(r"Q-\d+", g.group(1)))
         a = AC_DEF.match(raw)
         if a:
-            cur.acs.append((i + 1, f"AC-{a.group(2)}.{a.group(3)}", a.group(1), int(a.group(2))))
+            gate = re.search(r"\[gated:\s*(Q-\d+)\]", a.group(1))
+            cur.acs.append((i + 1, f"AC-{a.group(2)}.{a.group(3)}", gate and gate.group(1), int(a.group(2))))
+            cur.restated += "[constraint]" in a.group(1)
         f = FILE_LINE.match(raw)
         if f:
-            cur.files.append((f.group(1), f.group(2)))
+            cur.files += [(f.group(1), path) for path in file_paths(f.group(2))]
+    for p in phases:
+        for name, label, refs in (("Depends on", DEPENDS, p.depends), ("Requires deployed", REQUIRES, p.requires)):
+            for blk in p.blocks(label):
+                value = " ".join(t.strip() for _, t in blk).strip()
+                got = phase_refs(value)
+                if got is None:
+                    p.bad_refs.append((blk[0][0], name, value))
+                else:
+                    refs |= got
     return phases
+
+
+def prose_lines(p: Phase) -> list[tuple[int, str]]:
+    """A phase's Outcome, Non-goals and criteria lines, fenced code left out."""
+    picked = {ln: t for label in ("Outcome", "Non-goals", "Acceptance criteria")
+              for blk in p.blocks(label) for ln, t in blk}
+    picked.update((ln, t) for ln, t in p.lines if AC_DEF.match(t))
+    out, fenced = [], False
+    for ln, t in p.lines:
+        if FENCE.match(t):
+            fenced = not fenced
+        elif not fenced and ln in picked:
+            out.append((ln, picked[ln]))
+    return out
 
 
 def check_phases(phases: list[Phase], change: bool, rep: Report) -> None:
     files_label = "Changes" if change else "Files"
+    known = {p.n for p in phases}
     for p in phases:
-        for label in ("Outcome", "Non-goals", "Interfaces", "Acceptance criteria"):
-            if not p.has(label):
+        for line, name, value in p.bad_refs:
+            rep.fail("phase-shape", line, f"Phase {p.n} '{name}: {value}'; write 'none', or "
+                     "'Phase <n>', comma-separated for several")
+        for d in sorted(p.requires - {q for q in known if q < p.n}):
+            rep.fail("phase-shape", p.start, f"Phase {p.n} requires Phase {d} deployed; name an earlier phase")
+        for blk in p.blocks("Consumes"):
+            body = " ".join(t.strip() for _, t in blk).strip()
+            words = re.findall(r"[A-Za-z_]\w*", strip_code(body))
+            loose = [w for w in words if w.lower() not in CONSUMES_WORDS]
+            if loose or not (CODE_SPAN.search(body) or {"none", "nothing"} & {w.lower() for w in words}):
+                rep.fail("interfaces", blk[0][0], f"Phase {p.n} Consumes '{(loose or [body])[0]}' outside "
+                         "backticks; backtick each signature and its import path, or write 'none'")
+        for line, t in prose_lines(p):
+            tok = TEMPLATE_TOKEN.search(strip_code(t))
+            if tok:
+                rep.fail("placeholder", line, f"Phase {p.n}: template token '{tok.group(0)}'; write the real text")
+        for label in ("Outcome", "Non-goals", "Interfaces", "Consumes", "Produces", "Acceptance criteria"):
+            body = p.text(label)
+            if body is None:
                 rep.fail("phase-shape", p.start, f"Phase {p.n} has no '{label}:' line")
+            elif not body and label not in ("Interfaces", "Acceptance criteria"):
+                rep.fail("phase-shape", p.start, f"Phase {p.n} has an empty '{label}:' line")
+        for kind, path in p.files:
+            if kind != "Delete" and (path.endswith("/") or "*" in path):
+                rep.fail("sizing", p.start, f"Phase {p.n} lists `{path}`; name each file, not a directory or glob")
         if not p.has(files_label) and not p.files:
             rep.fail("phase-shape", p.start, f"Phase {p.n} lists no files")
         if not p.acs:
             rep.fail("criteria", p.start, f"Phase {p.n} has no AC-{p.n}.<n> criteria")
-        if len(p.acs) > MAX_AC:
-            rep.fail("sizing", p.start, f"Phase {p.n} has {len(p.acs)} criteria (max ~{MAX_AC}); split it")
+        if len(p.acs) - p.restated > MAX_AC:
+            rep.fail("sizing", p.start, f"Phase {p.n} has {len(p.acs) - p.restated} criteria "
+                     f"besides [constraint] ones (max ~{MAX_AC}); split it")
         nfiles = len({path for _, path in p.files})
         if nfiles > MAX_FILES:
             rep.fail("sizing", p.start, f"Phase {p.n} touches {nfiles} files (max ~{MAX_FILES}); split it")
@@ -236,7 +413,10 @@ def consumed_names(span: str) -> list[str]:
     imp = re.match(r"from\s+\S+\s+import\s+(.+)", span)
     if imp:
         return [n.strip() for n in imp.group(1).split(",") if n.strip()]
-    if "/" in span or span.startswith("import "):
+    node = re.match(r"\S+\.\w+::(\S.*)", span)
+    if node:
+        span = node.group(1)
+    elif "/" in span or span.startswith("import "):
         return []
     m = LEAD_NAME.match(span)
     if not m:
@@ -252,39 +432,90 @@ def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
     for p in sorted(phases, key=lambda x: x.n):
         for line, span in p.consumes:
             for name in consumed_names(span):
-                if name not in produced:
+                if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", produced):
                     rep.fail("interfaces", line,
                              f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
         produced += p.produces_text
 
 
-def manifest_paths(lines: list[str], start: int, end: int) -> list[tuple[int, str]]:
+def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
+    """Phases each phase builds on: its Depends on line, and earlier phases
+    whose Produces defines a name it Consumes, matched in full or by prefix; only
+    when no earlier phase matches so, by its last dotted part, so `put` and
+    `client.put` still reach `SyncClient.put` but `SyncClient.put` skips `Index.put`."""
+    made = {q.n: {m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
+                  for m in [LEAD_NAME.match(t.strip("`"))] if m} for q in phases}
+    edges = {p.n: set(p.depends) - {p.n} for p in phases}
+    for p in phases:
+        earlier = {n: names for n, names in made.items() if n < p.n}
+        for _, span in p.consumes:
+            for name in consumed_names(span):
+                last = name.rsplit(".", 1)[-1]
+                edges[p.n] |= {n for n, names in earlier.items() if any(
+                    m == name or m.startswith(name + ".") or name.startswith(m + ".") for m in names)} or {
+                    n for n, names in earlier.items() if any(m.rsplit(".", 1)[-1] == last for m in names)}
+    return edges
+
+
+def check_gating(phases: list[Phase], edges: dict[int, set[int]], rep: Report) -> set[int]:
+    """A phase that builds on a gated phase is gated on the same questions."""
+    gates = {p.n: set(p.gated_on) for p in phases}
+    changed = True
+    while changed:
+        changed = False
+        for n, deps in edges.items():
+            for d in deps:
+                extra = gates.get(d, set()) - gates[n]
+                if extra:
+                    gates[n] |= extra
+                    changed = True
+    for p in phases:
+        missing = sorted(gates[p.n] - p.gated_on)
+        if missing:
+            rep.fail("gating", p.start, f"Phase {p.n} builds on a phase gated on {', '.join(missing)}; "
+                     f"add 'Gated on: {', '.join(missing)}'")
+    return {n for n, g in gates.items() if g}
+
+
+def manifest_paths(lines: list[str], start: int, end: int, rep: Report) -> list[tuple[int, str]]:
+    """Paths in the File cell of each '| File | Create / Modify / Delete | Responsibility |' row."""
     out = []
     for i in range(start, end):
         raw = lines[i]
         if PHASE.match(raw):
             break
-        if raw.lstrip().startswith("|") or re.match(r"^\s*[-*]\s+", raw):
-            if re.search(r"\b(create|modify|delete)\b", raw, re.IGNORECASE):
-                for m in PATH_CELL.finditer(raw):
-                    out.append((i + 1, m.group(1)))
-                    break
+        if not raw.lstrip().startswith("|"):
+            continue
+        cells = [c.strip() for c in CELL_SPLIT.split(raw.strip().strip("|"))]
+        if len(cells) < 2 or not MANIFEST_KIND.match(cells[1]):
+            continue
+        if cells[0].strip("*_ ").lower() in ("file", "files", "path", "paths"):
+            continue  # the header row
+        paths = file_paths(cells[0])
+        if not paths:
+            rep.fail("manifest", i + 1, "manifest row names no file in its File cell")
+        out += [(i + 1, path) for path in paths]
     return out
 
 
 def check_manifest(manifest: list[tuple[int, str]], phases: list[Phase], rep: Report) -> None:
     if not manifest:
-        rep.review("manifest", 0, "no file manifest found to check phases against")
+        if phases:
+            rep.fail("manifest", 0, "no file manifest; add the '| File | Create / Modify / Delete | "
+                     "Responsibility |' table (§5, or the top of §7 in a change spec)")
         return
     owners: dict[str, list[int]] = {}
+    tested: set[str] = set()
     for p in phases:
         for kind, path in p.files:
-            if kind != "Test":
+            if kind == "Test":
+                tested.add(path)
+            else:
                 owners.setdefault(path, []).append(p.n)
     listed = {path for _, path in manifest}
     for line, path in manifest:
         got = sorted(set(owners.get(path, [])))
-        if not got:
+        if not got and path not in tested:
             rep.fail("manifest", line, f"`{path}` is owned by no phase")
         elif len(got) > 1:
             rep.review("manifest", line,
@@ -294,40 +525,99 @@ def check_manifest(manifest: list[tuple[int, str]], phases: list[Phase], rep: Re
             rep.review("manifest", 0, f"`{path}` (phase {ns[0]}) is not in the manifest")
 
 
+def check_nfr_ids(lines: list[str], rep: Report) -> None:
+    """A non-functional target with a number gets an NFR-<n> ID, so check_trace can hold a criterion to it."""
+    def need_id(i: int, text: str) -> None:
+        if re.search(r"\d", text) and not NFR_LED.match(text):
+            rep.fail("traceability", i + 1, "non-functional target with no NFR-<n> ID; write it as "
+                     "'- NFR-<n>: ...' and cite it from a criterion (template §4)")
+    fence = False
+    for i, raw in enumerate(lines):
+        if FENCE.match(raw):
+            fence = not fence
+        m = None if fence else NFR_LABEL.match(raw)
+        if not m or not (m.group(2) or m.group(3)):
+            continue
+        ind, marker = len(m.group(1)), (m.group(2) or "").strip()
+        level = len(marker) - len(marker.lstrip("#"))
+        if not level:
+            need_id(i, m.group(4))
+        child, parent_ok, prev_blank = None, False, False
+        for j in range(i + 1, len(lines)):
+            t = lines[j]
+            if not t.strip():
+                prev_blank = True
+                continue
+            jind, s, lm = len(t) - len(t.lstrip()), t.strip(), LIST_ITEM.match(t)
+            if FENCE.match(t):
+                break
+            if s.startswith("#"):
+                if level and len(s) - len(s.lstrip("#")) > level:
+                    continue
+                break
+            if not level and jind <= ind and (marker or not (lm or s.startswith("|"))):
+                break
+            if s.startswith("|"):
+                nxt = next((l for l in lines[j + 1:] if l.strip()), "")
+                if not (re.fullmatch(r"\|?[\s:|-]+", s) or re.fullmatch(r"\s*\|?[\s:|-]+", nxt)):
+                    need_id(j, t)
+            elif lm:
+                if child is None:
+                    child = len(lm.group(1))
+                if len(lm.group(1)) <= child:
+                    parent_ok = bool(NFR_LED.match(t))
+                    need_id(j, t)
+                elif not parent_ok:
+                    need_id(j, t)
+            elif not (parent_ok and (jind > child or not prev_blank)):
+                need_id(j, t)
+            prev_blank = False
+
+
 def check_trace(lines, phases, change, roots: list[int], rep: Report) -> None:
     text = "\n".join(lines)
+    check_nfr_ids(lines, rep)
     ac_lines = {ac: line for p in phases for line, ac, _, _ in p.acs}
     matrix_rows = [(i + 1, l) for i, l in enumerate(lines)
                    if l.lstrip().startswith("|") and AC_ANY.search(l)]
+    if ac_lines and not matrix_rows:
+        rep.fail("traceability", 0, "no traceability matrix; add a table row per AC-<phase>.<n> (template §9)")
     ac_cites: dict[str, bool] = {}
     for _, row in matrix_rows:
-        cites = bool(FR_ANY.search(row) or (change and re.search(r"\bD\d+\b", row)))
+        cites = bool(REQ_ANY.search(row) or (change and re.search(r"\bD\d+\b", row)))
         for m in AC_ANY.finditer(row):
             ac = f"AC-{m.group(1)}.{m.group(2)}"
             ac_cites[ac] = ac_cites.get(ac, False) or cites
     for p in phases:
         for line, ac, _, _ in p.acs:
             own = lines[line - 1]
-            cited = FR_ANY.search(own) or (change and re.search(r"\bD\d+\b", own))
-            if ac not in ac_cites:
+            cited = REQ_ANY.search(own) or (change and re.search(r"\bD\d+\b", own))
+            restated = "[constraint]" in AC_DEF.match(own).group(1)
+            if matrix_rows and ac not in ac_cites:
                 rep.fail("traceability", line, f"{ac} is missing from the traceability matrix")
-            elif not (ac_cites[ac] or cited):
-                rep.fail("traceability", line, f"{ac} cites no FR" + (" or D<n>" if change else ""))
+            elif not (ac_cites.get(ac) or cited or restated):
+                rep.fail("traceability", line, f"{ac} cites no FR or NFR" + (" or D<n>" if change else ""))
     for ac in ac_cites:
         if ac not in ac_lines:
             row = next(i for i, r in matrix_rows if re.search(rf"\b{re.escape(ac)}\b", r))
             rep.fail("traceability", row, f"matrix row names {ac}, which no phase defines")
     covered = " ".join(r for _, r in matrix_rows) + " " + " ".join(
         lines[ln - 1] for ln in ac_lines.values())
+    skip = {i for i, _ in matrix_rows} | set(ac_lines.values())
+    elsewhere = "\n".join(l for i, l in enumerate(lines, 1) if i not in skip)
+    for kind, n in sorted({(m.group(1), int(m.group(2))) for m in REQ_ANY.finditer(covered)}):
+        if not re.search(rf"\b{kind}-{n}\b", elsewhere):
+            rep.fail("traceability", 0, f"{kind}-{n} is cited but defined nowhere; define it in Requirements")
     if change:
+        for n in sorted({int(d) for d in re.findall(r"\bD(\d+)\b", covered)} - set(roots)):
+            rep.fail("traceability", 0, f"D{n} is cited but no '### D{n}' block defines it")
         ids = sorted(set(roots))
         for n in ids:
             if not re.search(rf"\bD{n}\b", covered):
                 rep.fail("traceability", 0, f"D{n} reaches no acceptance criterion")
-    frs = sorted({int(m.group(1)) for m in FR_ANY.finditer(text)})
-    for n in frs:
-        if not re.search(rf"\bFR-{n}\b", covered):
-            rep.fail("traceability", 0, f"FR-{n} reaches no acceptance criterion")
+    for kind, n in sorted({(m.group(1), int(m.group(2))) for m in REQ_ANY.finditer(text)}):
+        if not re.search(rf"\b{kind}-{n}\b", covered):
+            rep.fail("traceability", 0, f"{kind}-{n} reaches no acceptance criterion")
 
 
 def check_decisions(lines: list[str], rep: Report) -> None:
@@ -341,37 +631,133 @@ def check_decisions(lines: list[str], rep: Report) -> None:
             rep.fail("decisions", i + 1, f"DR-{n} names no rejected alternative")
 
 
+def opaque(value: str, size: int, loose: bool = False) -> bool:
+    """Shaped like a generated credential: long, with letters and two or more runs of digits
+    (loose: or base64 padding, or digits in mixed case), unlike `AES-256-GCM` or `base64url`."""
+    if len(value) < size or not re.search(r"[A-Za-z]", value):
+        return False
+    if len(re.findall(r"\d+", value)) >= 2:
+        return True
+    return loose and (value.endswith("=") or value.upper().endswith("%3D") or bool(
+        re.search(r"\d", value) and re.search(r"[a-z]", value) and re.search(r"[A-Z]", value)))
+
+
+def check_secrets(lines: list[str], rep: Report) -> None:
+    """The spec is committed and pushed; a credential in it is published."""
+    fix = "write [redacted] and cite where the value lives"
+    for i, raw in enumerate(lines, 1):
+        for name, pat in SECRET_SHAPES:
+            if pat.search(raw):
+                rep.fail("secrets", i, f"{name} in the spec; {fix}")
+        for m in URL_CRED.finditer(raw):
+            if not (NOT_SECRET.fullmatch(m.group(1)) or SECRET_REF.fullmatch(m.group(1))):
+                rep.fail("secrets", i, f"password in a URL; {fix}")
+        for m in URL_QUERY_CRED.finditer(raw):
+            if opaque(m.group(1), 12, loose=True):
+                rep.fail("secrets", i, f"credential in a URL query; {fix}")
+        for m in AUTH_SCHEME.finditer(raw):
+            if opaque(m.group(2), 16, loose=True):
+                rep.fail("secrets", i, f"credential after `{m.group(1)}`; {fix}")
+        for m in SECRET_ASSIGN.finditer(raw):
+            key, sep = m.group(1), m.group(2)
+            quoted = m.group(3) is not None or m.group(4) is not None
+            value = next(g for g in m.group(3, 4, 5) if g is not None)
+            if NOT_SECRET.fullmatch(value) or (not quoted and SECRET_REF.match(value)):
+                continue
+            if (key.isupper() and sep == "=") or (CRED_KEY.fullmatch(key) and opaque(value, 12)):
+                rep.fail("secrets", i, f"`{key}` is given a literal value; {fix}")
+            elif quoted or sep == "=" or key.isupper():
+                rep.review("secrets", i, f"`{key}` is given a literal value; a real credential ({fix}) "
+                           "or an example value?")
+
+
 def check_ledger(lines: list[str], brief, rep: Report) -> None:
     if brief is None:
-        rep.review("ledger", 0, "no '0. Brief' section")
+        rep.fail("ledger", 0, "no '0. Brief' section; keep it, with the L-<n> ledger (template §0)")
         return
     start, end = brief
-    rows = [(i + 1, lines[i]) for i in range(start, end) if L_ROW.match(lines[i])]
+    if not any(BASE_COMMIT.match(lines[i]) for i in range(start, end)):
+        rep.fail("ledger", start + 1, "§0 gives no Base commit SHA; add '- **Base commit** — <sha>' "
+                 "from `git rev-parse HEAD` (template §0)")
+    rows = []
+    for i in range(start, end):
+        raw = lines[i]
+        if L_ITEM.match(raw):
+            rep.fail("ledger", i + 1, "ledger row written as a list item; use the template's table")
+        elif L_ROW.match(raw):
+            rows.append((i + 1, [c.strip() for c in CELL_SPLIT.split(raw.strip().strip("|"))]))
+        elif raw.lstrip().startswith("|") and any(
+                L_CELL.fullmatch(c.strip()) for c in CELL_SPLIT.split(raw.strip().strip("|"))):
+            rep.fail("ledger", i + 1, "ledger row does not start with its L-<n> ID; use the template's columns")
     if not rows:
         rep.review("ledger", start + 1, "Brief has no L-<n> ledger rows")
-    for line, row in rows:
-        cells = [c.strip() for c in row.strip().strip("|").split("|")]
+    for line, cells in rows:
+        lid = cells[0].strip("*_` ")
         if len(cells) < 5:
-            rep.fail("ledger", line, f"{cells[0]} has {len(cells)} cells, expected 5")
+            rep.fail("ledger", line, f"{lid} has {len(cells)} cells, expected 5")
             continue
-        lid, basis, status = cells[0], cells[3], cells[4].lower()
+        kind, basis = cells[1].strip("*_` ").lower(), cells[3]
+        # a major Decision row may end with '→ DR-<n>' (template §0)
+        status = re.sub(r"\s*(?:→|->)\s*`?DR-\d+`?$", "", cells[4]).strip("*_` ").lower()
         if status not in {"confirmed", "corrected"}:
             rep.fail("ledger", line, f"{lid} status is '{cells[4]}', not confirmed or corrected")
-        if not basis or re.search(r"\binferr?ed\b|\bguess", basis, re.IGNORECASE):
-            rep.fail("ledger", line, f"{lid} basis is '{basis}'; needs a path:line or a user statement")
+        if kind not in {"assumption", "decision"}:
+            rep.fail("ledger", line, f"{lid} Kind is '{cells[1]}'; write Assumption or Decision")
+        lead = basis.lstrip("*_ ")
+        if re.search(r"\binferr?ed\b|\bguess", basis, re.IGNORECASE):
+            rep.fail("ledger", line, f"{lid} basis is '{basis}'; inferred is not allowed in the spec")
+        elif kind == "decision" and not USER_BASIS.match(lead.lstrip("`")):
+            rep.fail("ledger", line, f"{lid} is a Decision; start its basis with 'user statement', "
+                     "'user:', 'Approve' or 'Adjust'")
+        elif not (USER_BASIS.match(lead.lstrip("`")) or FACT_BASIS.match(lead)):
+            rep.fail("ledger", line, f"{lid} basis is '{basis}'; start it with a backticked `path:line`, "
+                     "'probe <date>', a docs URL, 'user statement', 'user:', 'Approve' or 'Adjust'")
 
 
 def check_questions(lines, oq, phases, rep: Report) -> set[str]:
     waived: set[str] = set()
     if oq is None:
-        rep.review("open-questions", 0, "no Open Questions section")
+        rep.fail("open-questions", 0, "no Open Questions section; keep it, with 'None.' when empty")
         return waived
     start, end = oq
-    defs = [(i, Q_DEF.match(lines[i]).group(1)) for i in range(start, end) if Q_DEF.match(lines[i])]
-    for k, (i, q) in enumerate(defs):
-        stop = defs[k + 1][0] if k + 1 < len(defs) else end
-        block = "\n".join(lines[i:stop])
-        if not re.search(r"\bWAIVED\b", block):
+    defs: list[tuple[int, str, list[str]]] = []
+    item = False
+    risk_table = None
+    risk_refs: list[tuple[int, str]] = []
+    for i in range(start + 1, end):
+        raw, s = lines[i], lines[i].strip()
+        if s.startswith("|"):
+            cells = [c.strip().strip("*_` ") for c in CELL_SPLIT.split(s.strip("|"))]
+            if risk_table is None:
+                # only the template's Risks table (first column 'Risk') may sit here
+                risk_table = cells[0].lower() in {"risk", "risks"}
+            if not risk_table:
+                rep.fail("open-questions", i + 1, "table row; write each question as '- Q-<n>: ...'")
+            else:
+                risk_refs += [(i + 1, q) for q in re.findall(r"\bQ-\d+\b", s)]
+                if any(c.endswith("?") for c in cells):
+                    rep.review("open-questions", i + 1, "Risks row reads as a question; "
+                               "if it is one, write it as '- Q-<n>: ...'")
+            item = False
+            continue
+        risk_table = None
+        q = Q_DEF.match(raw)
+        if q:
+            defs.append((i, q.group(1), [raw]))
+            item = True
+        elif not s or re.fullmatch(r"-{3,}", s):
+            continue
+        elif item and raw[:1] in (" ", "\t"):
+            defs[-1][2].append(raw)
+        elif s.strip("*_ ") in ("None", "None."):
+            item = False
+        else:
+            item = False
+            rep.fail("open-questions", i + 1, "not a '- Q-<n>:' item or 'None.'; write each question as one")
+    known = {p.n: p for p in phases}
+    for i, q, body in defs:
+        block = "\n".join(body)
+        if not re.search(r"^\s*WAIVED\b", "\n".join(body[1:]), re.MULTILINE):
             rep.fail("open-questions", i + 1, f"{q} is open and not waived; it blocks handoff")
             continue
         waived.add(q)
@@ -380,6 +766,18 @@ def check_questions(lines, oq, phases, rep: Report) -> set[str]:
                 rep.fail("waiver", i + 1, f"waived {q} lacks '{need}'")
         if not any(q in p.gated_on for p in phases):
             rep.fail("waiver", i + 1, f"waived {q} gates no phase (add 'Gated on: {q}')")
+        b = Q_BLOCKS.search(block)
+        named = {int(n) for seg in PHASE_LIST.findall(b.group(1) if b else "") for n in re.findall(r"\d+", seg)}
+        if not named:
+            rep.fail("waiver", i + 1, f"waived {q} names no phase after 'blocks:'; write 'blocks: Phase <n>'")
+        for n in sorted(named):
+            if n not in known:
+                rep.fail("waiver", i + 1, f"waived {q} blocks Phase {n}, which §7 does not define")
+            elif q not in known[n].gated_on:
+                rep.fail("waiver", known[n].start, f"{q} blocks Phase {n}, which lacks 'Gated on: {q}'")
+    for line, q in risk_refs:
+        if q not in waived:
+            rep.fail("open-questions", line, f"Risks row names {q}, which is not a waived '- Q-<n>:' item")
     for p in phases:
         for q in p.gated_on - waived:
             rep.fail("waiver", p.start, f"Phase {p.n} is gated on {q}, which is not a waived question")
@@ -390,12 +788,71 @@ def wave_numbers(cell: str) -> list[int]:
     return [int(x) for x in re.findall(r"\d+", cell)]
 
 
-def check_build_plan(lines, bp, phases, rep: Report) -> None:
+def command_scope(name: str, tail: str, known: set[int]) -> set[int] | None:
+    """Phases a Start here command runs: the '(phases <list>)' after it (past a spec path);
+    None, meaning every phase in §7, if there is none or the command is spec-to-test-development."""
+    pos = 0
+    while (skip := SCOPE_SKIP.match(tail, pos)) and skip.end() > pos:
+        pos = skip.end()
+    m = COMMAND_SCOPE.match(tail, pos)
+    if name == "spec-to-test-development" or not m:
+        return None
+    nums = re.sub(r"\bN\b", str(max(known, default=0)), m.group(1) or m.group(2), flags=re.IGNORECASE)
+    out: set[int] = set()
+    for a, b in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", nums):
+        out |= set(range(int(a), int(b or a) + 1))
+    return out
+
+
+def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], rep: Report) -> None:
+    """Each Start here command runs no gated phase, no phase before one it builds on, and no
+    phase with or before one it Requires deployed; together the commands run every buildable phase."""
+    known = {p.n for p in phases}
+    needs = {p.n: p.requires for p in phases if p.requires and p.n not in gated}
+    fix = "list the command's phases as '(phases <list> from §7)'"
+    built: set[int] = set()
+    for k in range(sh + 1, len(body)):
+        l = body[k]
+        if l.startswith("### "):
+            break
+        cmds = list(COMMAND.finditer(l))
+        for j, c in enumerate(cmds):
+            tail = l[c.end(): cmds[j + 1].start() if j + 1 < len(cmds) else len(l)]
+            scope = command_scope(c.group(1), tail, known)
+            whole, scope = scope is None, known if scope is None else scope
+            line = start + k + 1
+            for n in sorted(scope & gated):
+                rep.fail("build-plan", line, f"Start here runs Phase {n}, which is gated on a waived question"
+                         + (f" ({c.group(1)} without '(phases <list>)' runs every phase)" if whole else "")
+                         + f"; {fix}, buildable phases only")
+            for n in sorted(scope - gated):
+                for d in sorted(edges.get(n, set()) - scope - built - gated):
+                    rep.fail("build-plan", line, f"Start here runs Phase {n} before Phase {d}, which it builds "
+                             f"on; add Phase {d} to the command's phases or run it in an earlier command")
+                for d in sorted(needs.get(n, set())):
+                    if d in scope:
+                        rep.fail("build-plan", line,
+                                 f"Start here runs Phase {d} and Phase {n} in one command, but Phase {n} "
+                                 f"requires Phase {d} deployed; {fix}, ending before Phase {n}'s wave")
+                    elif d not in built:
+                        rep.fail("build-plan", line, f"Start here runs Phase {n} before any command runs "
+                                 f"Phase {d}, which it requires deployed")
+            built |= scope
+    for n in sorted(set(needs) - built):
+        rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}, which requires Phase "
+                 f"{min(needs[n])} deployed; give the step that resumes once it is live its own command "
+                 f"with '(phases <list> from §7)', not 'the rest'")
+    if built:
+        for n in sorted(known - gated - set(needs) - built):
+            rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}; together the "
+                     f"commands' '(phases <list> from §7)' lists name every buildable phase")
+
+
+def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> None:
     if bp is None:
         return
     start, end = bp
     body = lines[start:end]
-    gated = {p.n for p in phases if p.gated_on}
     known = {p.n for p in phases}
 
     def table_after(heading: str):
@@ -416,17 +873,40 @@ def check_build_plan(lines, bp, phases, rep: Report) -> None:
         rep.fail("build-plan", start + 1, "Build Plan has no Waves table")
     else:
         placed: dict[int, int] = {}
-        for line, cells in waves:
+        wave_of: dict[int, int] = {}
+        for k, (line, cells) in enumerate(waves):
             for n in wave_numbers(cells[1] if len(cells) > 1 else ""):
                 if n in placed:
                     rep.fail("build-plan", line, f"Phase {n} sits in two waves")
                 placed[n] = line
+                wave_of[n] = (wave_numbers(cells[0]) or [k + 1])[0]
                 if n not in known:
                     rep.fail("build-plan", line, f"wave names Phase {n}, which §7 does not define")
                 if n in gated:
                     rep.fail("build-plan", line, f"Phase {n} is gated on a waived question; it joins no wave")
         for n in sorted(known - gated - set(placed)):
             rep.fail("build-plan", start + 1, f"Phase {n} is in no wave")
+        owner_in_wave: dict[tuple[int, str], int] = {}
+        for p in sorted(phases, key=lambda x: x.n):
+            if p.n not in wave_of:
+                continue
+            for d in sorted(edges.get(p.n, ())):
+                if d in wave_of and wave_of[p.n] <= wave_of[d]:
+                    rep.fail("build-plan", placed[p.n], f"Phase {p.n} builds on Phase {d}; put it in a later wave")
+            for kind, path in p.files:
+                if kind == "Test":
+                    continue
+                first = owner_in_wave.setdefault((wave_of[p.n], path), p.n)
+                if first != p.n:
+                    rep.fail("build-plan", placed[p.n],
+                             f"Phases {first} and {p.n} both change `{path}` in wave {wave_of[p.n]}")
+            for d in sorted(p.requires):
+                if d not in wave_of:
+                    rep.fail("build-plan", placed[p.n], f"Phase {p.n} requires Phase {d} deployed, "
+                             f"but Phase {d} is in no wave")
+                elif wave_of[p.n] <= wave_of[d]:
+                    rep.fail("build-plan", placed[p.n], f"Phase {p.n} requires Phase {d} deployed; "
+                             f"put it in a later wave than Phase {d}")
     routing = table_after("Routing")
     if routing is None:
         rep.fail("build-plan", start + 1, "Build Plan has no Routing table")
@@ -434,13 +914,47 @@ def check_build_plan(lines, bp, phases, rep: Report) -> None:
         routed = {n for _, c in routing for n in wave_numbers(c[0] if c else "")}
         for n in sorted(known - gated - routed):
             rep.fail("build-plan", start + 1, f"Phase {n} has no Routing row")
-    if not any(re.match(r"^###\s+Start here", l) for l in body):
+    sh = next((k for k, l in enumerate(body) if re.match(r"^###\s+Start here", l)), None)
+    if sh is None:
         rep.fail("build-plan", start + 1, "Build Plan has no Start here")
+    else:
+        check_start_here(body, sh, start, phases, edges, gated, rep)
     text = "\n".join(body)
     for n in sorted(gated):
         pat = rf"Phase {n}\b[^\n]*gated on Q-\d+|gated on Q-\d+[^\n]*Phase {n}\b"
         if not re.search(pat, text, re.IGNORECASE):
             rep.review("build-plan", start + 1, f"gated Phase {n}: list it under Start here as 'gated on Q-<n>'")
+
+
+MARKER_OK = re.compile(r"\[(?:constraint|gated:\s*Q-\d+|[ xX])\]")
+CROSS_PHASE = re.compile(r"(?<![\w-])cross[\s_-]*phase(?![\w-])", re.IGNORECASE)
+
+
+def check_markers(phases: list[Phase], rep: Report) -> None:
+    """Each phase's review needs a passing test for every one of its criteria, so none may wait on a later phase."""
+    for p in phases:
+        picked = {ln for blk in p.blocks("Acceptance criteria") for ln, _ in blk}
+        for k, (ln, t) in enumerate(p.lines):
+            a = AC_DEF.match(t)
+            if not a:
+                continue
+            picked.add(ln)
+            for tag in re.findall(r"\[[^\]]*\]", a.group(1)):
+                if not MARKER_OK.fullmatch(tag):
+                    rep.fail("criteria", ln, f"AC-{a.group(2)}.{a.group(3)} carries '{tag}'; "
+                             "the only criterion markers are [constraint] and [gated: Q-<n>]")
+            indent = len(t) - len(t.lstrip())
+            for nln, nxt in p.lines[k + 1:]:
+                if not nxt.strip() or len(nxt) - len(nxt.lstrip()) <= indent:
+                    break
+                picked.add(nln)
+        fenced = False
+        for ln, t in p.lines:
+            if FENCE.match(t):
+                fenced = not fenced
+            elif not fenced and ln in picked and CROSS_PHASE.search(t):
+                rep.fail("criteria", ln, f"Phase {p.n} has a cross-phase criterion; move it to the phase "
+                         "that makes it pass: each phase's review needs a passing test for every criterion")
 
 
 def check(path: Path) -> Report:
@@ -449,7 +963,17 @@ def check(path: Path) -> Report:
     rep = Report()
     impl = find(secs, "implementation plan")
     if impl is None:
-        raise ValueError("no 'Implementation Plan' section; is this a spec-tacular spec?")
+        impl = next(((s, e) for _, s, e in secs if any(PHASE.match(l) for l in lines[s:e])), None)
+        if impl is None:
+            raise ValueError("no 'Implementation Plan' section; is this a spec-tacular spec?")
+        rep.fail("sections", impl[0] + 1, "the section holding the phases must be titled 'Implementation Plan'")
+    in_fence = False
+    for i in range(*impl):
+        if FENCE.match(lines[i]):
+            in_fence = not in_fence
+        elif not in_fence and NEAR_PHASE.match(lines[i]) and not PHASE.match(lines[i]):
+            rep.fail("phase-shape", i + 1, "write '### Phase <n> — <name>' with a whole number; "
+                     "renumber the phases instead of lettering a split")
     change = find(secs, "root cause") is not None or find(secs, "current architecture") is not None
     phases = parse_phases(lines, *impl)
     if not phases:
@@ -460,12 +984,17 @@ def check(path: Path) -> Report:
     check_ledger(lines, find(secs, "brief"), rep)
     check_phases(phases, change, rep)
     check_interfaces(phases, "\n".join(lines[: impl[0]]), rep)
-    check_manifest(manifest_paths(lines, *(find(secs, "architecture", "design") or impl))
-                   + manifest_paths(lines, *impl), phases, rep)
+    arch = find(secs, "architecture", "design")
+    manifest = manifest_paths(lines, *arch, rep) if arch and arch != impl else []
+    check_manifest(manifest + manifest_paths(lines, *impl, rep), phases, rep)
     check_trace(lines, phases, change, roots, rep)
     check_decisions(lines, rep)
+    check_markers(phases, rep)
+    check_secrets(lines, rep)
+    edges = phase_edges(phases)
+    gated = check_gating(phases, edges, rep)
     check_questions(lines, find(secs, "open questions"), phases, rep)
-    check_build_plan(lines, find(secs, "build plan"), phases, rep)
+    check_build_plan(lines, find(secs, "build plan"), phases, edges, gated, rep)
     return rep
 
 

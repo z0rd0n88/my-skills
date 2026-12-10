@@ -32,11 +32,21 @@ A one-screen orientation for the reader. It comes first and is kept short.
 
   | ID | Kind | Statement | Basis | Status |
   |---|---|---|---|---|
-  | L-<n> | Assumption \| Decision | <one line> | <`path:line` or user statement> | confirmed \| corrected |
+  | L-<n> | Assumption \| Decision | <one line> | <`path:line`, probe, docs URL or user statement> | confirmed \| corrected |
 
-  No row is `open` and no Basis says "inferred". A row nobody could settle
-  belongs in Open Questions instead. A Decision row that is a real fork ends
-  with `→ DR-<n>`.
+  No row is `open` and no Basis says "inferred". A Basis starts with
+  `user statement`, `user:`, `Approve` or `Adjust`; an Assumption row's may
+  instead start with a backticked `path:line`, `probe <YYYY-MM-DD>:` and the
+  read-only request (a credential in it as `[redacted]`), or a docs URL. A row nobody could settle belongs in
+  Open Questions instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
+- **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
+  user approved them, the approval date, each Adjust made at that gate, and
+  each later Approve or Adjust for a DR that departs from a decision here,
+  each with its date.
+- **Base commit** — the SHA (`git rev-parse HEAD`) this spec's `path:line`
+  citations were read at. Where a cited line sits in a named function or
+  class, add the name after it, `path:line` (`Symbol`), so a reader can find
+  it again once earlier phases have moved the lines.
 
 ## 1. Executive Summary
 2–4 sentences: what is being built, for whom, and the outcome it delivers.
@@ -60,10 +70,11 @@ solution runs in.
   requirements ("selecting A restricts B") listed explicitly, separate from the
   independent FR list. Branching logic left implicit is branching logic the
   implementer invents.
-- **Non-functional** — performance, security, scale, accessibility, compliance.
-  Give numbers, not adjectives — and with every number, the **measurement
-  method**: the tool, the query or fixture, and the time window. A target nobody
-  can measure is an adjective wearing digits.
+- **Non-functional** — performance, security, scale, accessibility, compliance,
+  each its own `NFR-<n>:` item that a criterion cites, like an FR. Give numbers,
+  not adjectives — and with every number, the **measurement method**: the tool,
+  the query or fixture, and the time window. A target nobody can measure is an
+  adjective wearing digits.
 - **Terminology** — every domain noun used in an FR or an interface signature
   resolves to one canonical term. "Account" meaning Customer in FR-2 and User in
   FR-7 becomes two different types at build time. Where a term is overloaded,
@@ -72,13 +83,14 @@ solution runs in.
 ### Global constraints
 Project-wide rules every phase inherits — version floors, dependency limits,
 naming and copy rules, platform requirements — one line each, **with exact
-values, verbatim**. Not "use a recent Python"; `python >= 3.11`.
+values, verbatim** (a credential as `[redacted]`, cited; SKILL.md, Ground rule
+3). Not "use a recent Python"; `python >= 3.11`.
 
 Every phase's requirements implicitly include this block. But when a spec is
 too large to send whole, the pipeline extracts **the acceptance-criteria block
 alone** — this block is not guaranteed to travel with it. So restate every
 must-hold constraint as an acceptance criterion in each phase it binds (a
-version floor becomes a check: `AC-2.3: lockfile pins python >= 3.11`). A
+version floor becomes a check: `[constraint] AC-2.3: lockfile pins python >= 3.11`). A
 constraint stated only in prose does not survive that trip and will be
 violated.
 
@@ -159,21 +171,24 @@ orchestrator will spawn**, so give every one of them this shape:
 - Outcome: <one sentence: what is true when this phase is done>
 - Files:
   - Create: <exact/path/to/file.py> — <responsibility>
-  - Modify: <exact/path/to/existing.py:123-145> — <what changes>
+  - Modify: <exact/path/to/existing.py:123-145> (<Symbol>, if the lines sit in one) — <what changes>
   - Test:   <tests/exact/path/to/test.py>
 - Interfaces:
-  - Consumes: <exact signatures this phase relies on from earlier phases,
-    with the import path each symbol lives at>
+  - Consumes: <each exact signature this phase relies on from earlier phases,
+    in backticks, with the backticked path it is imported from
+    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none">
   - Produces: <exact function/class names, parameter and return types that
     later phases will call — plus error modes, invariants, and ordering
-    constraints callers must honor>
+    constraints callers must honor, or "none">
 - Gotchas: <known pitfalls at this exact point — a racy API, a version quirk,
   an off-by-one trap — or omit the line>
 - Complexity: <mechanical | integration | design-judgment — or omit>
 - Non-goals: <what this phase deliberately leaves alone>
-- Depends on: <earlier phase, or "none">
-- Gated on: <Q-<n> of a waived open question this phase cannot build
-  without — or omit the line>
+- Depends on: <"Phase <n>", comma-separated for several, or "none">
+- Gated on: <each waived Q-<n> this phase, or a phase it consumes from or
+  depends on, cannot build without — or omit the line>
+- Requires deployed: <"Phase <n>" for each phase that must be live in production,
+  not only merged, before this one starts — or omit the line>
 - Acceptance criteria:
   - AC-<n>.1: <a check that returns PASS or FAIL>
   - AC-<n>.2: …
@@ -199,8 +214,8 @@ exists so an orchestrator that does route effort can read it.
 
 Two rules, and a phase must satisfy both:
 
-- **Numeric** — ≤ ~5 acceptance criteria and ~10 files, or `baton-runner`
-  re-splits it and guesses at the seams.
+- **Numeric** — ≤ ~5 acceptance criteria, not counting `[constraint]` ones,
+  and ~10 files, or `baton-runner` re-splits it and guesses at the seams.
 - **Semantic** — a phase is the smallest unit that carries its own test cycle
   and is worth a fresh reviewer's gate. Fold setup, configuration, scaffolding,
   and docs into the phase whose deliverable needs them. Split only where a
@@ -216,11 +231,15 @@ Two exceptions to the vertical-slice default:
   column) whose blast radius fans across the codebase. Slicing it vertically
   breaks the build between slices. Phase it **expand → migrate in batches →
   contract** instead: add the new form alongside the old, move callers over in
-  bounded batches, then delete the old form as its own final phase.
+  bounded batches, then delete the old form as its own final phase. If old and
+  new code run side by side in production (a rolling deploy, a shared schema,
+  outside callers), that phase carries a `Requires deployed:` line, naming
+  the migrate phases that must be live there, not only merged, before it starts.
 - **Prefactor** — when the current shape fights the change, make an explicit
   phase 1 that reshapes with no behaviour change ("make the change easy, then
   make the easy change"), rather than letting every later phase pay the
-  friction. Its acceptance criterion is the untouched test suite still passing.
+  friction. Its acceptance criterion is the untouched test suite still passing,
+  citing the FR whose change it makes easy.
 
 ### No placeholders in a phase
 
@@ -255,20 +274,21 @@ new `AC-<phase>.<n>`:
 - for services: an observability check (the log line, metric, or alert that
   proves the thing is alive in production)
 
-Mark any criterion that can only pass after a *later* phase also lands as
-`[cross-phase]` — an advisory marker (no current grader parses it) telling a
-per-phase reader the missing evidence is a sequencing artifact, so a FAIL on
-it is not read as a defect.
+Put any criterion that can only pass after a *later* phase also lands in that
+later phase; the checker FAILs a `[cross-phase]` marker (see
+[`handoff-contract.md`](handoff-contract.md), "Writing a criterion a
+conformance pass can grade").
 
 Then the traceability matrix, so no requirement ships unproven:
 
-| FR | Criterion | Check | Test |
+| FR / NFR | Criterion | Check | Test |
 |---|---|---|---|
 | FR-1 | AC-1.2 | `POST /sync` with a stale token returns 401 | `tests/test_auth.py::test_stale_token` |
 
-Every `FR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
-least once — **and in both directions**: an AC citing no FR is either scope
-creep or a goal dressed as a check; cut it or write the requirement it proves.
+Every `FR-<n>` and `NFR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
+least once — **and in both directions**: any other AC citing no FR or NFR is either
+scope creep or a goal dressed as a check; cut it or write the requirement it
+proves. A `[constraint]` AC restates §4, so its row's FR / NFR cell reads `§4`.
 **Restate the criterion text here** rather than only its ID — restated text
 keeps the matrix self-contained, so it survives extraction if a consumer lifts
 it (the canonical extracted unit is the acceptance-criteria block; bare IDs
@@ -276,7 +296,8 @@ extract to nothing either way). See
 [`handoff-contract.md`](handoff-contract.md).
 
 ## 10. Open Questions
-Anything still unresolved, and **what each one blocks**.
+Anything still unresolved, one `- Q-<n>:` item each with **what it blocks**, or
+`None.`; keep this section even when it is empty.
 
 **The bar for a finished spec is this section being empty, and a non-empty
 section blocks the handoff.** Every entry is a clarifying question the
@@ -288,7 +309,7 @@ The sole exception is a question the user explicitly waives. Keep it here,
 marked, and name what it gates:
 
 ```
-- Q-<n>: <question> — blocks: <phase / requirement>
+- Q-<n>: <question> — blocks: Phase <n>[, Phase <m>] (<requirement it holds up>)
   WAIVED <date> by user: <why deferred, and what would close it>
   Options considered: <A — pros/cons; B — pros/cons>
   Recommendation: <A or B, with the reason>
@@ -300,8 +321,9 @@ waived question mid-build falls back on this recorded option set instead of
 re-deriving the decision from scratch — which is the exact guess the waiver
 mechanism exists to prevent.
 
-A waived question makes the spec **partial**: the phases it gates are not
-buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
+A waived question makes the spec **partial**: the phases it gates, and any
+phase that `Consumes` from or `Depends on` one of them even indirectly, are
+not buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
 its §7 block and a `[gated: Q-<n>]` prefix on its criteria.
 
 ## 11. Build Plan

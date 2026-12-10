@@ -37,11 +37,21 @@ A one-screen orientation for the reader. It comes first and is kept short.
 
   | ID | Kind | Statement | Basis | Status |
   |---|---|---|---|---|
-  | L-<n> | Assumption \| Decision | <one line> | <`path:line` or user statement> | confirmed \| corrected |
+  | L-<n> | Assumption \| Decision | <one line> | <`path:line`, probe, docs URL or user statement> | confirmed \| corrected |
 
-  No row is `open` and no Basis says "inferred". A row nobody could settle
-  belongs in Open Questions instead. A Decision row that is a real fork ends
-  with `→ DR-<n>`.
+  No row is `open` and no Basis says "inferred". A Basis starts with
+  `user statement`, `user:`, `Approve` or `Adjust`; an Assumption row's may
+  instead start with a backticked `path:line`, `probe <YYYY-MM-DD>:` and the
+  read-only request (a credential in it as `[redacted]`), or a docs URL. A row nobody could settle belongs in
+  Open Questions instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
+- **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
+  user approved them, the approval date, each Adjust made at that gate, and
+  each later Approve or Adjust for a DR that departs from a decision here,
+  each with its date.
+- **Base commit** — the SHA (`git rev-parse HEAD`) this spec's `path:line`
+  citations were read at. Where a cited line sits in a named function or
+  class, add the name after it, `path:line` (`Symbol`), so a reader can find
+  it again once earlier phases have moved the lines.
 
 ## 1. Context & Problem Statement
 - What the component is for, in two sentences.
@@ -55,7 +65,8 @@ The map a reader needs before any proposed change makes sense.
 - **Files** — each one, one line on its job, cited `path:line`.
 - **Call flow** — trace one representative execution end to end.
 - **Data shapes** — for every entity or config the change touches, the
-  field-level facts verbatim from the code, cited `path:line`: types,
+  field-level facts verbatim from the code (a credential as `[redacted]`;
+  SKILL.md, Ground rule 3), cited `path:line`: types,
   constraints (nullable, unique, length, default), and **every** value of any
   enum or status field. A value the spec omits is a case the new code drops.
 - **Real vs. mocked** — for each dependency or integration cited, note whether
@@ -91,18 +102,20 @@ What the solution may not do, split into:
 - **Established empirically** — what you tested and observed about the platform
   or environment, with how you observed it. These are facts with a shelf life;
   say what would invalidate them.
-- **Imposed** — compatibility, performance budgets, the contracts from §2, and
-  anything the user ruled in or out at the Phase 2 gate.
+- **Imposed** — compatibility, performance budgets (each its own `NFR-<n>:` item
+  that a criterion cites), the contracts from §2, and anything the user ruled in
+  or out at the Phase 2 gate.
 
 ### Global constraints
 The subset every phase inherits — version floors, dependency limits, naming
-rules, platform requirements — one line each, **with exact values, verbatim**.
+rules, platform requirements — one line each, **with exact values, verbatim**
+(a credential as `[redacted]`, cited; SKILL.md, Ground rule 3).
 Not "keep it compatible"; `hook must exit 0 within 2 s on a cold cache`.
 
 When the spec is too large to send whole, the pipeline extracts **the
 acceptance-criteria block alone** — this block is not guaranteed to travel
-with it. Restate every must-hold constraint as an acceptance criterion in each
-phase it binds; a constraint that lives only in §4 prose will not reach the
+with it. Restate every must-hold constraint as a `[constraint] AC-<n>.<m>`
+criterion in each phase it binds; a constraint that lives only in §4 prose will not reach the
 implementer.
 
 ## 5. Target Design
@@ -138,11 +151,16 @@ inside a DR gets no mitigation.
 
 ## 7. Implementation Plan
 Open with the **file manifest**: every file the change creates, modifies, or
-deletes, one line each with its responsibility — the full set, before any
+deletes, one row each in this table — the full set, before any
 phasing. The phases below fall out of it, not the reverse, and Phase 4 checks
 that every manifest entry lands in exactly one owning phase (entries an
 expand → migrate → contract or prefactor phase group explicitly shares are the
 sanctioned exception).
+
+| File | Create / Modify / Delete | Responsibility |
+|---|---|---|
+| `src/sync/retry.py` | Create | backoff policy |
+| `src/sync/client.py:40-95` | Modify | call the backoff policy on a 5xx |
 
 Then the phases, organized by file or module — the shape a change actually
 lands in. "By file or module" names each phase's scope, not its sequence:
@@ -154,22 +172,25 @@ orchestrator will spawn:
 ### Phase <n> — <file or module>
 - Outcome: <one sentence: what is true when this phase is done>
 - Changes:
-  - Modify: <path:line> — <what changes>
+  - Modify: <path:line> (<Symbol>, if the lines sit in one) — <what changes>
   - Create: <path> — <responsibility>
   - Delete: <path or symbol> — <why it is now dead>
   - Test:   <tests/path>
 - Interfaces:
-  - Consumes: <exact signatures this phase relies on from earlier phases,
-    with the import path each symbol lives at>
+  - Consumes: <each exact signature this phase relies on from earlier phases,
+    in backticks, with the backticked path it is imported from
+    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none">
   - Produces: <exact names, parameter and return types later phases will call —
-    plus error modes, invariants, and ordering constraints callers must honor>
+    plus error modes, invariants, and ordering constraints callers must honor, or "none">
   - Unchanged: <the §2 contracts this phase must not break>
 - Gotchas: <known pitfalls at this exact point, or omit the line>
 - Complexity: <mechanical | integration | design-judgment — or omit>
 - Non-goals: <what this phase deliberately leaves alone>
-- Depends on: <earlier phase, or "none">
-- Gated on: <Q-<n> of a waived open question this phase cannot build
-  without — or omit the line>
+- Depends on: <"Phase <n>", comma-separated for several, or "none">
+- Gated on: <each waived Q-<n> this phase, or a phase it consumes from or
+  depends on, cannot build without — or omit the line>
+- Requires deployed: <"Phase <n>" for each phase that must be live in production,
+  not only merged, before this one starts — or omit the line>
 - Acceptance criteria:
   - AC-<n>.1: <a check that returns PASS or FAIL>
   - AC-<n>.2: …
@@ -199,8 +220,8 @@ failure of a change spec.
 
 Two rules, and a phase must satisfy both:
 
-- **Numeric** — ≤ ~5 acceptance criteria and ~10 files, or `baton-runner`
-  re-splits it and guesses at the seams.
+- **Numeric** — ≤ ~5 acceptance criteria, not counting `[constraint]` ones,
+  and ~10 files, or `baton-runner` re-splits it and guesses at the seams.
 - **Semantic** — the smallest unit that carries its own test cycle and is worth
   a fresh reviewer's gate. Fold setup, config, and docs into the phase whose
   deliverable needs them; split only where a reviewer could meaningfully reject
@@ -213,11 +234,15 @@ Two exceptions to the vertical-slice default — both common in change specs:
 - **Wide refactor** — one mechanical change (rename a shared symbol, retype a
   column) whose blast radius fans across the codebase. Phase it **expand →
   migrate in batches → contract**: add the new form beside the old, move
-  callers in bounded batches, delete the old form as its own final phase.
+  callers in bounded batches, delete the old form as its own final phase. If
+  old and new code run side by side in production (a rolling deploy, a shared
+  schema, outside callers), that phase carries a `Requires deployed:` line,
+  naming the migrate phases that must be live there, not only merged, before
+  it starts.
 - **Prefactor** — when the current shape fights the change, an explicit first
   phase that reshapes with no behaviour change ("make the change easy, then
   make the easy change"). Its acceptance criterion is the untouched suite
-  still passing.
+  still passing, citing the `D<n>` or FR whose fix it makes easy.
 
 ### No placeholders in a phase
 
@@ -242,14 +267,14 @@ implementer makes without you, in fresh context, at build time:
   dependency failure, permission denied; at least **one negative-path
   criterion per phase**; an observability check where the component is a
   service. Each applicable miss becomes a new `AC-<phase>.<n>`.
-- Mark criteria that can only pass after a later phase lands as
-  `[cross-phase]` — an advisory marker (no current grader parses it) telling a
-  per-phase reader the missing evidence is a sequencing artifact, not a
-  defect.
+- Put criteria that can only pass after a later phase lands in that later
+  phase; the checker FAILs a `[cross-phase]` marker (see
+  [`handoff-contract.md`](handoff-contract.md), "Writing a criterion a
+  conformance pass can grade").
 
 Then the traceability matrix:
 
-| D`<n>` / FR | Criterion | Check | Test |
+| D`<n>` / FR / NFR | Criterion | Check | Test |
 |---|---|---|---|
 | D1 | AC-2.1 | classifier returns within 2 s under a held lock | `tests/test_hook.py::test_no_deadlock` |
 
@@ -272,7 +297,8 @@ extract to nothing either way). See
 | Risk | Likelihood / Impact | Mitigation or contingency |
 |---|---|---|
 
-Then open questions, each with **what it blocks**.
+Then open questions, one `- Q-<n>:` item each with **what it blocks**, or
+`None.` when there are none.
 
 **The bar for a finished spec is the open-questions list being empty, and a
 non-empty list blocks the handoff.** Every entry is a clarifying question the
@@ -283,7 +309,7 @@ The sole exception is a question the user explicitly waives. Keep it here,
 marked, and name what it gates:
 
 ```
-- Q-<n>: <question> — blocks: <phase / defect>
+- Q-<n>: <question> — blocks: Phase <n>[, Phase <m>] (<defect it holds up>)
   WAIVED <date> by user: <why deferred, and what would close it>
   Options considered: <A — pros/cons; B — pros/cons>
   Recommendation: <A or B, with the reason>
@@ -294,8 +320,9 @@ The recorded options are what an implementer falls back on if they hit the
 waived question mid-build — instead of re-deriving the decision from scratch,
 which is the guess the waiver exists to prevent.
 
-A waived question makes the spec **partial**: the phases it gates are not
-buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
+A waived question makes the spec **partial**: the phases it gates, and any
+phase that `Consumes` from or `Depends on` one of them even indirectly, are
+not buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
 its §7 block and a `[gated: Q-<n>]` prefix on its criteria.
 
 ## 11. Build Plan

@@ -33,7 +33,7 @@ Append it to the spec as its last section:
 
 ### Start here
 1. <branch or worktree to create>
-2. <the one command that starts wave 1>
+2. <the command that starts wave 1, and any scoped resume command (see Waves)>
 3. Checkpoint after wave 1: <the criteria that must pass before wave 2 starts>
 ```
 
@@ -43,7 +43,7 @@ Build the waves from §7's `Consumes` / `Produces` and `Depends on` lines, not
 from guesswork:
 
 - A phase joins the earliest wave that comes after every phase it consumes
-  from.
+  from or depends on.
 - Two phases in the same wave run in parallel only if **all** of these hold:
   - their file sets in the manifest are disjoint;
   - neither runs a migration, or changes shared state or config the other
@@ -57,6 +57,10 @@ from guesswork:
 - **Risk early.** Among phases that could go in the same wave, put the one
   carrying the top row of the Risks table first. If it fails, it fails before
   the cheap work piles up on top of it.
+- A phase with a `Requires deployed:` line goes in a later wave than every
+  phase it names. Start here's command names only the phases in waves before
+  the first such phase, written right after the command as
+  `(phases <list> from §7)`, and the same step gives a later command, scoped the same way, whose list includes each such phase, run once the phases its `Requires deployed:` line names are live in production, not only merged (`/baton-runner (phases 1 from §7)`, then once Phase 1 is live, `/baton-runner (phases 2, 3 from §7)`), never prose such as "resume with the rest". Together the commands name every buildable phase in §7.
 - A strictly linear spec has one phase per wave. Say so in one line. Don't
   invent parallelism.
 
@@ -81,12 +85,17 @@ Review every phase with `dw-review` when it is installed, otherwise
 
 **Orchestration**, one line in Start here:
 
-- All waves single-phase → `/baton-runner` over §7's phases.
+- All waves single-phase → `/baton-runner` over §7's phases, named as
+  `(phases <list> from §7)` when a gated phase is left out (see Rules) or a
+  `Requires deployed:` phase stops the list (see Waves): a command with no
+  list, and `spec-to-test-development` always, builds every phase.
 - A wave with parallel phases → one worktree per phase (`Agent` with
   `isolation: "worktree"`, or separate sessions via
   `remote-session-orchestration`), merged in wave order. A later wave starts
-  only after the earlier wave is merged and its checkpoint passes.
-- Unattended multi-session run → `big-next-job` with this spec as the brief.
+  only after the earlier wave is merged and its checkpoint passes; a
+  `Requires deployed:` phase still gets its scoped `/baton-runner` command.
+- Unattended multi-session run → `big-next-job` with this spec as the brief,
+  scoped as `(phases <list> from §7)` on the same terms as `/baton-runner`.
 
 ## Start here
 
@@ -100,5 +109,7 @@ checkpoint that gates wave 2. Name its criteria by `AC-<phase>.<n>` IDs.
   Phase 4 checks. Don't paper over it here.
 - No placeholders: every skill named is installed, and every command runs as
   written.
-- In a **partial** spec, a phase gated on a waived question joins no wave.
+- In a **partial** spec, a phase gated on a waived question, directly or
+  through `Consumes` / `Depends on` (see SKILL.md, "Unanswered questions
+  block the handoff"), joins no wave and no Start here command's phase list.
   List it under Start here as `gated on Q-<n>`.
