@@ -34,9 +34,12 @@ A one-screen orientation for the reader. It comes first and is kept short.
   |---|---|---|---|---|
   | L-<n> | Assumption \| Decision | <one line> | <`path:line` or user statement> | confirmed \| corrected |
 
-  No row is `open` and no Basis says "inferred". A row nobody could settle
-  belongs in Open Questions instead. A Decision row that is a real fork ends
-  with `→ DR-<n>`.
+  No row is `open` and no Basis says "inferred"; a Decision row's Basis is
+  the user's statement. A row nobody could settle belongs in Open Questions
+  instead. A Decision row that is a real fork ends with `→ DR-<n>`.
+- **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
+  user approved them, the approval date, and each Adjust with its date,
+  including any later one for a DR that departs from a decision here.
 
 ## 1. Executive Summary
 2–4 sentences: what is being built, for whom, and the outcome it delivers.
@@ -78,7 +81,7 @@ Every phase's requirements implicitly include this block. But when a spec is
 too large to send whole, the pipeline extracts **the acceptance-criteria block
 alone** — this block is not guaranteed to travel with it. So restate every
 must-hold constraint as an acceptance criterion in each phase it binds (a
-version floor becomes a check: `AC-2.3: lockfile pins python >= 3.11`). A
+version floor becomes a check: `[constraint] AC-2.3: lockfile pins python >= 3.11`). A
 constraint stated only in prose does not survive that trip and will be
 violated.
 
@@ -172,8 +175,8 @@ orchestrator will spawn**, so give every one of them this shape:
 - Complexity: <mechanical | integration | design-judgment — or omit>
 - Non-goals: <what this phase deliberately leaves alone>
 - Depends on: <earlier phase, or "none">
-- Gated on: <Q-<n> of a waived open question this phase cannot build
-  without — or omit the line>
+- Gated on: <each waived Q-<n> this phase, or a phase it consumes from or
+  depends on, cannot build without — or omit the line>
 - Acceptance criteria:
   - AC-<n>.1: <a check that returns PASS or FAIL>
   - AC-<n>.2: …
@@ -199,8 +202,8 @@ exists so an orchestrator that does route effort can read it.
 
 Two rules, and a phase must satisfy both:
 
-- **Numeric** — ≤ ~5 acceptance criteria and ~10 files, or `baton-runner`
-  re-splits it and guesses at the seams.
+- **Numeric** — ≤ ~5 acceptance criteria, not counting `[constraint]` ones,
+  and ~10 files, or `baton-runner` re-splits it and guesses at the seams.
 - **Semantic** — a phase is the smallest unit that carries its own test cycle
   and is worth a fresh reviewer's gate. Fold setup, configuration, scaffolding,
   and docs into the phase whose deliverable needs them. Split only where a
@@ -276,7 +279,8 @@ extract to nothing either way). See
 [`handoff-contract.md`](handoff-contract.md).
 
 ## 10. Open Questions
-Anything still unresolved, and **what each one blocks**.
+Anything still unresolved, one `- Q-<n>:` item each with **what it blocks**, or
+`None.`; keep this section even when it is empty.
 
 **The bar for a finished spec is this section being empty, and a non-empty
 section blocks the handoff.** Every entry is a clarifying question the
@@ -300,8 +304,9 @@ waived question mid-build falls back on this recorded option set instead of
 re-deriving the decision from scratch — which is the exact guess the waiver
 mechanism exists to prevent.
 
-A waived question makes the spec **partial**: the phases it gates are not
-buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
+A waived question makes the spec **partial**: the phases it gates, and any
+phase that `Consumes` from or `Depends on` one of them even indirectly, are
+not buildable yet, and each such phase says so with a `Gated on: Q-<n>` line in
 its §7 block and a `[gated: Q-<n>]` prefix on its criteria.
 
 ## 11. Build Plan

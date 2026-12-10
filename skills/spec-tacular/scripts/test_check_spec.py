@@ -112,6 +112,22 @@ def kinds(rep, check):
     return [i for i in rep.items if i[1] == check]
 
 
+WAVES = "| 1 | 1 | one session | contract phase |\n| 2 | 2 | one session | consumes 1 |\n"
+WAIVED_Q1 = ("## 10. Open Questions\n- Q-1: Which bucket? — blocks: Phase 2\n"
+             "  WAIVED 2026-12-08 by user: later\n  Options considered: A; B\n"
+             "  Recommendation: A\n  Impact of waiting: Phase 2 waits\n")
+
+
+def gate_phase_2(text, add_question=True):
+    """Gate Phase 2 on a waived Q-1 and take it out of the Build Plan."""
+    if add_question:
+        text = text.replace("## 10. Open Questions\nNone.\n", WAIVED_Q1)
+    return (text.replace("- Depends on: Phase 1\n", "- Depends on: Phase 1\n- Gated on: Q-1\n")
+            .replace("  - AC-2.1:", "  - [gated: Q-1] AC-2.1:")
+            .replace("| 2 | 2 | one session | consumes 1 |\n", "")
+            .replace("| 2 | addyosmani-test-driven-development | dw-review | logic |\n", ""))
+
+
 class GoodSpec(unittest.TestCase):
     def test_clean_spec_passes(self):
         rep = run(GOOD)
@@ -205,6 +221,70 @@ class Breaks(unittest.TestCase):
     def test_phase_missing_from_waves(self):
         self.assertFails(GOOD.replace("| 2 | 2 | one session | consumes 1 |\n", ""),
                          "build-plan", "Phase 2 is in no wave")
+
+    def test_unlabelled_question_fails(self):
+        self.assertFails(GOOD.replace("Open Questions\nNone.", "Open Questions\n1. Which bucket? Blocks Phase 2."),
+                         "open-questions", "Q-<n>")
+
+    def test_table_question_fails(self):
+        self.assertFails(GOOD.replace("Open Questions\nNone.", "Open Questions\n| Question | Blocks |\n"
+                                      "|---|---|\n| Which bucket? | Phase 2 |"),
+                         "open-questions", "table row")
+
+    def test_not_waived_is_open(self):
+        text = gate_phase_2(GOOD).replace("WAIVED 2026-12-08 by user: later", "NOT WAIVED: user wants it")
+        self.assertFails(text, "open-questions", "Q-1 is open")
+
+    def test_missing_open_questions_fails(self):
+        self.assertFails(GOOD.replace("## 10. Open Questions\nNone.\n", ""), "open-questions", "no Open Questions")
+
+    def test_risk_table_and_waiver_pass(self):
+        text = gate_phase_2(GOOD).replace(
+            "## 10. Open Questions\n", "## 10. Risks & Open Questions\n| Risk | Likelihood / Impact | Mitigation |\n"
+            "|---|---|---|\n| S3 outage | low / high | retry |\n\n")
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_dependent_of_gated_phase_fails(self):
+        text = (GOOD.replace("## 10. Open Questions\nNone.\n", WAIVED_Q1)
+                .replace("- Depends on: none\n", "- Depends on: none\n- Gated on: Q-1\n")
+                .replace("  - AC-1.", "  - [gated: Q-1] AC-1.")
+                .replace("| 1 | 1 | one session | contract phase |\n", "")
+                .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
+        self.assertFails(text, "gating", "Phase 2 builds on a phase gated on Q-1")
+        rep = run(gate_phase_2(text, add_question=False))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_consumer_in_producer_wave_fails(self):
+        self.assertFails(GOOD.replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"),
+                         "build-plan", "Phase 2 builds on Phase 1")
+
+    def test_reversed_waves_fail(self):
+        self.assertFails(GOOD.replace(WAVES, "| 1 | 2 | one session | x |\n| 2 | 1 | one session | y |\n"),
+                         "build-plan", "Phase 2 builds on Phase 1")
+
+    def test_shared_file_in_one_wave_fails(self):
+        text = (GOOD.replace("Consumes: `SyncClient.put`", "Consumes: none")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n")
+                .replace("— diffing\n", "— diffing\n  - Modify: `src/sync/client.py` — add a header\n")
+                .replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"))
+        self.assertFails(text, "build-plan", "both change `src/sync/client.py`")
+
+    def test_restated_constraints_not_counted(self):
+        extra = "".join(f"  - [constraint] AC-2.{n}: lockfile pins dep{n} >= 1.0, never lower (FR-2)\n"
+                        for n in range(2, 7))
+        rows = "".join(f"| FR-2 | AC-2.{n} | dep{n} pinned >= 1.0 | `tests/test_lock.py::test_{n}` |\n"
+                       for n in range(2, 7))
+        text = (GOOD.replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2)\n" + extra)
+                .replace("`tests/test_index.py::test_skip` |\n", "`tests/test_index.py::test_skip` |\n" + rows))
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_unmarked_criteria_still_capped(self):
+        extra = "".join(f"  - [constraint] AC-2.{n}: pins dep{n} >= 1.0, never lower (FR-2)\n" for n in (7, 8))
+        extra += "".join(f"  - AC-2.{n}: given x, when y, then not z (FR-2)\n" for n in range(2, 7))
+        text = GOOD.replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2)\n" + extra)
+        self.assertFails(text, "sizing", "besides [constraint]")
 
     def test_not_a_spec(self):
         with self.assertRaises(ValueError):

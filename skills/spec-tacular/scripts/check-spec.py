@@ -27,7 +27,7 @@ H2 = re.compile(r"^##\s+(?:(\d+)\.\s+)?(.+?)\s*$")
 PHASE = re.compile(r"^###\s+Phase\s+(\d+)\b")
 DR_HEAD = re.compile(r"^###\s+DR-(\d+)\b")
 D_HEAD = re.compile(r"^###\s+D(\d+)\b")
-AC_DEF = re.compile(r"^\s*[-*]\s+(?:\[gated:\s*(Q-\d+)\]\s*)?\**AC-(\d+)\.(\d+)\**\s*:")
+AC_DEF = re.compile(r"^\s*[-*]\s+((?:\[[^\]]*\]\s*)*)\**AC-(\d+)\.(\d+)\**\s*:")
 AC_ANY = re.compile(r"\bAC-(\d+)\.(\d+)\b")
 FR_ANY = re.compile(r"\bFR-(\d+)\b")
 Q_DEF = re.compile(r"^\s*[-*]\s+(Q-\d+)\s*:")
@@ -73,6 +73,8 @@ class Phase:
     consumes: list[tuple[int, str]] = field(default_factory=list)
     produces_text: str = ""
     gated_on: set[str] = field(default_factory=set)
+    depends: set[int] = field(default_factory=set)
+    restated: int = 0
 
     def has(self, label: str) -> bool:
         pat = re.compile(rf"^\s*[-*]\s+{label}\s*:", re.IGNORECASE)
@@ -188,12 +190,18 @@ def parse_phases(lines: list[str], start: int, end: int) -> list[Phase]:
                 cur.consumes.append((i + 1, span.strip("`")))
         elif mode == "produces":
             cur.produces_text += raw + "\n"
-        g = re.search(r"gated on\s*:\s*(Q-\d+)", raw, re.IGNORECASE)
+        g = re.search(r"gated on\s*:(.*)", raw, re.IGNORECASE)
         if g:
-            cur.gated_on.add(g.group(1))
+            cur.gated_on |= set(re.findall(r"Q-\d+", g.group(1)))
+        d = re.match(r"^\s*[-*]\s+depends on\s*:(.*)", raw, re.IGNORECASE)
+        if d:
+            for seg in re.findall(r"\bPhases?\s+(\d+(?:\s*(?:,|&|and)\s*\d+)*)", d.group(1), re.IGNORECASE):
+                cur.depends |= {int(n) for n in re.findall(r"\d+", seg)}
         a = AC_DEF.match(raw)
         if a:
-            cur.acs.append((i + 1, f"AC-{a.group(2)}.{a.group(3)}", a.group(1), int(a.group(2))))
+            gate = re.search(r"\[gated:\s*(Q-\d+)\]", a.group(1))
+            cur.acs.append((i + 1, f"AC-{a.group(2)}.{a.group(3)}", gate and gate.group(1), int(a.group(2))))
+            cur.restated += "[constraint]" in a.group(1)
         f = FILE_LINE.match(raw)
         if f:
             cur.files.append((f.group(1), f.group(2)))
@@ -210,8 +218,9 @@ def check_phases(phases: list[Phase], change: bool, rep: Report) -> None:
             rep.fail("phase-shape", p.start, f"Phase {p.n} lists no files")
         if not p.acs:
             rep.fail("criteria", p.start, f"Phase {p.n} has no AC-{p.n}.<n> criteria")
-        if len(p.acs) > MAX_AC:
-            rep.fail("sizing", p.start, f"Phase {p.n} has {len(p.acs)} criteria (max ~{MAX_AC}); split it")
+        if len(p.acs) - p.restated > MAX_AC:
+            rep.fail("sizing", p.start, f"Phase {p.n} has {len(p.acs) - p.restated} criteria "
+                     f"besides [constraint] ones (max ~{MAX_AC}); split it")
         nfiles = len({path for _, path in p.files})
         if nfiles > MAX_FILES:
             rep.fail("sizing", p.start, f"Phase {p.n} touches {nfiles} files (max ~{MAX_FILES}); split it")
@@ -256,6 +265,40 @@ def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
                     rep.fail("interfaces", line,
                              f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
         produced += p.produces_text
+
+
+def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
+    """Phases each phase builds on: its Depends on line, and earlier phases
+    whose Produces defines a name it Consumes."""
+    made = {q.n: {m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
+                  for m in [LEAD_NAME.match(t.strip("`"))] if m} for q in phases}
+    edges = {p.n: set(p.depends) - {p.n} for p in phases}
+    for p in phases:
+        for _, span in p.consumes:
+            for name in consumed_names(span):
+                edges[p.n] |= {n for n, names in made.items() if n < p.n and any(
+                    m == name or m.startswith(name + ".") or name.startswith(m + ".") for m in names)}
+    return edges
+
+
+def check_gating(phases: list[Phase], edges: dict[int, set[int]], rep: Report) -> set[int]:
+    """A phase that builds on a gated phase is gated on the same questions."""
+    gates = {p.n: set(p.gated_on) for p in phases}
+    changed = True
+    while changed:
+        changed = False
+        for n, deps in edges.items():
+            for d in deps:
+                extra = gates.get(d, set()) - gates[n]
+                if extra:
+                    gates[n] |= extra
+                    changed = True
+    for p in phases:
+        missing = sorted(gates[p.n] - p.gated_on)
+        if missing:
+            rep.fail("gating", p.start, f"Phase {p.n} builds on a phase gated on {', '.join(missing)}; "
+                     f"add 'Gated on: {', '.join(missing)}'")
+    return {n for n, g in gates.items() if g}
 
 
 def manifest_paths(lines: list[str], start: int, end: int) -> list[tuple[int, str]]:
@@ -364,14 +407,38 @@ def check_ledger(lines: list[str], brief, rep: Report) -> None:
 def check_questions(lines, oq, phases, rep: Report) -> set[str]:
     waived: set[str] = set()
     if oq is None:
-        rep.review("open-questions", 0, "no Open Questions section")
+        rep.fail("open-questions", 0, "no Open Questions section; keep it, with 'None.' when empty")
         return waived
     start, end = oq
-    defs = [(i, Q_DEF.match(lines[i]).group(1)) for i in range(start, end) if Q_DEF.match(lines[i])]
-    for k, (i, q) in enumerate(defs):
-        stop = defs[k + 1][0] if k + 1 < len(defs) else end
-        block = "\n".join(lines[i:stop])
-        if not re.search(r"\bWAIVED\b", block):
+    defs: list[tuple[int, str, list[str]]] = []
+    item = False
+    risk_table = None
+    for i in range(start + 1, end):
+        raw, s = lines[i], lines[i].strip()
+        if s.startswith("|"):
+            if risk_table is None:
+                risk_table = bool(re.search(r"\brisks?\b", s, re.IGNORECASE))
+            if not risk_table:
+                rep.fail("open-questions", i + 1, "table row; write each question as '- Q-<n>: ...'")
+            item = False
+            continue
+        risk_table = None
+        q = Q_DEF.match(raw)
+        if q:
+            defs.append((i, q.group(1), [raw]))
+            item = True
+        elif not s or re.fullmatch(r"-{3,}", s):
+            continue
+        elif item and raw[:1] in (" ", "\t"):
+            defs[-1][2].append(raw)
+        elif s.strip("*_ ") in ("None", "None."):
+            item = False
+        else:
+            item = False
+            rep.fail("open-questions", i + 1, "not a '- Q-<n>:' item or 'None.'; write each question as one")
+    for i, q, body in defs:
+        block = "\n".join(body)
+        if not re.search(r"^\s*WAIVED\b", "\n".join(body[1:]), re.MULTILINE):
             rep.fail("open-questions", i + 1, f"{q} is open and not waived; it blocks handoff")
             continue
         waived.add(q)
@@ -390,12 +457,11 @@ def wave_numbers(cell: str) -> list[int]:
     return [int(x) for x in re.findall(r"\d+", cell)]
 
 
-def check_build_plan(lines, bp, phases, rep: Report) -> None:
+def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> None:
     if bp is None:
         return
     start, end = bp
     body = lines[start:end]
-    gated = {p.n for p in phases if p.gated_on}
     known = {p.n for p in phases}
 
     def table_after(heading: str):
@@ -416,17 +482,33 @@ def check_build_plan(lines, bp, phases, rep: Report) -> None:
         rep.fail("build-plan", start + 1, "Build Plan has no Waves table")
     else:
         placed: dict[int, int] = {}
-        for line, cells in waves:
+        wave_of: dict[int, int] = {}
+        for k, (line, cells) in enumerate(waves):
             for n in wave_numbers(cells[1] if len(cells) > 1 else ""):
                 if n in placed:
                     rep.fail("build-plan", line, f"Phase {n} sits in two waves")
                 placed[n] = line
+                wave_of[n] = (wave_numbers(cells[0]) or [k + 1])[0]
                 if n not in known:
                     rep.fail("build-plan", line, f"wave names Phase {n}, which §7 does not define")
                 if n in gated:
                     rep.fail("build-plan", line, f"Phase {n} is gated on a waived question; it joins no wave")
         for n in sorted(known - gated - set(placed)):
             rep.fail("build-plan", start + 1, f"Phase {n} is in no wave")
+        owner_in_wave: dict[tuple[int, str], int] = {}
+        for p in sorted(phases, key=lambda x: x.n):
+            if p.n not in wave_of:
+                continue
+            for d in sorted(edges.get(p.n, ())):
+                if d in wave_of and wave_of[p.n] <= wave_of[d]:
+                    rep.fail("build-plan", placed[p.n], f"Phase {p.n} builds on Phase {d}; put it in a later wave")
+            for kind, path in p.files:
+                if kind == "Test":
+                    continue
+                first = owner_in_wave.setdefault((wave_of[p.n], path), p.n)
+                if first != p.n:
+                    rep.fail("build-plan", placed[p.n],
+                             f"Phases {first} and {p.n} both change `{path}` in wave {wave_of[p.n]}")
     routing = table_after("Routing")
     if routing is None:
         rep.fail("build-plan", start + 1, "Build Plan has no Routing table")
@@ -464,8 +546,10 @@ def check(path: Path) -> Report:
                    + manifest_paths(lines, *impl), phases, rep)
     check_trace(lines, phases, change, roots, rep)
     check_decisions(lines, rep)
+    edges = phase_edges(phases)
+    gated = check_gating(phases, edges, rep)
     check_questions(lines, find(secs, "open questions"), phases, rep)
-    check_build_plan(lines, find(secs, "build plan"), phases, rep)
+    check_build_plan(lines, find(secs, "build plan"), phases, edges, gated, rep)
     return rep
 
 

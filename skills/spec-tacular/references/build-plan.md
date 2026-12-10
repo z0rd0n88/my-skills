@@ -43,7 +43,7 @@ Build the waves from §7's `Consumes` / `Produces` and `Depends on` lines, not
 from guesswork:
 
 - A phase joins the earliest wave that comes after every phase it consumes
-  from.
+  from or depends on.
 - Two phases in the same wave run in parallel only if **all** of these hold:
   - their file sets in the manifest are disjoint;
   - neither runs a migration, or changes shared state or config the other
@@ -100,5 +100,7 @@ checkpoint that gates wave 2. Name its criteria by `AC-<phase>.<n>` IDs.
   Phase 4 checks. Don't paper over it here.
 - No placeholders: every skill named is installed, and every command runs as
   written.
-- In a **partial** spec, a phase gated on a waived question joins no wave.
-  List it under Start here as `gated on Q-<n>`.
+- In a **partial** spec, a phase gated on a waived question, directly or
+  through `Consumes` / `Depends on` (see SKILL.md, "Unanswered questions
+  block the handoff"), joins no wave. List it under Start here as
+  `gated on Q-<n>`.
