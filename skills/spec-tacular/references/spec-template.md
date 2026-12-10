@@ -36,7 +36,7 @@ A one-screen orientation for the reader. It comes first and is kept short.
 
   No row is `open` and no Basis says "inferred"; a Decision row's Basis is
   the user's statement. A row nobody could settle belongs in Open Questions
-  instead. A Decision row that is a real fork ends with `→ DR-<n>`.
+  instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
   user approved them, the approval date, each Adjust made at that gate, and
   each later Approve or Adjust for a DR that departs from a decision here,
@@ -167,7 +167,7 @@ orchestrator will spawn**, so give every one of them this shape:
 - Outcome: <one sentence: what is true when this phase is done>
 - Files:
   - Create: <exact/path/to/file.py> — <responsibility>
-  - Modify: <exact/path/to/existing.py:123-145> (<Symbol>) — <what changes>
+  - Modify: <exact/path/to/existing.py:123-145> (<Symbol>, if the lines sit in one) — <what changes>
   - Test:   <tests/exact/path/to/test.py>
 - Interfaces:
   - Consumes: <exact signatures this phase relies on from earlier phases,
@@ -182,6 +182,8 @@ orchestrator will spawn**, so give every one of them this shape:
 - Depends on: <earlier phase, or "none">
 - Gated on: <each waived Q-<n> this phase, or a phase it consumes from or
   depends on, cannot build without — or omit the line>
+- Requires deployed: <the phases that must be live in production, not only
+  merged, before this one starts — or omit the line>
 - Acceptance criteria:
   - AC-<n>.1: <a check that returns PASS or FAIL>
   - AC-<n>.2: …
@@ -226,7 +228,7 @@ Two exceptions to the vertical-slice default:
   contract** instead: add the new form alongside the old, move callers over in
   bounded batches, then delete the old form as its own final phase. If old and
   new code run side by side in production (a rolling deploy, a shared schema,
-  outside callers), that phase carries `Requires deployed: Phase <n>`, naming
+  outside callers), that phase carries a `Requires deployed:` line, naming
   the migrate phases that must be live there, not only merged, before it starts.
 - **Prefactor** — when the current shape fights the change, make an explicit
   phase 1 that reshapes with no behaviour change ("make the change easy, then
@@ -279,9 +281,9 @@ Then the traceability matrix, so no requirement ships unproven:
 | FR-1 | AC-1.2 | `POST /sync` with a stale token returns 401 | `tests/test_auth.py::test_stale_token` |
 
 Every `FR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
-least once — **and in both directions**: an AC citing no FR (a `[constraint]`
-one cites §4 instead) is either scope creep or a goal dressed as a check; cut
-it or write the requirement it proves.
+least once — **and in both directions**: any other AC citing no FR is either
+scope creep or a goal dressed as a check; cut it or write the requirement it
+proves. A `[constraint]` AC restates §4, so its row's FR cell reads `§4`.
 **Restate the criterion text here** rather than only its ID — restated text
 keeps the matrix self-contained, so it survives extraction if a consumer lifts
 it (the canonical extracted unit is the acceptance-criteria block; bare IDs

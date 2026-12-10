@@ -79,7 +79,7 @@ yourself.
 The adversary advises; it does not rewrite. Do not let it edit the
 spec, and do not audit the auditor: no loop, and no re-run beyond the one
 SKILL.md's Phase 4b allows. The adversary has failed if it errors or does not
-answer all seven attacks by number; then show the user its raw output with the
-spec. A failure does not block the handoff; a
+answer all seven attacks by number; then triage the answers it did give, and
+show the user its raw output with the spec. A failure does not block the handoff; a
 failed advisory check must not consume a finished spec. What it *cannot* do is
 be skipped silently: if it did not run, say so when presenting the spec.

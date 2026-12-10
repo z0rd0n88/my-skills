@@ -57,9 +57,9 @@ from guesswork:
 - **Risk early.** Among phases that could go in the same wave, put the one
   carrying the top row of the Risks table first. If it fails, it fails before
   the cheap work piles up on top of it.
-- A phase with a `Requires deployed:` line starts a new wave, and the Start
-  here command stops before it: that wave's checkpoint is the named phases
-  live in production, not only merged.
+- A phase with a `Requires deployed:` line starts a new wave. Start here's
+  command stops before that wave, and says the wave may start only once the
+  named phases are live in production, not only merged.
 - A strictly linear spec has one phase per wave. Say so in one line. Don't
   invent parallelism.
 

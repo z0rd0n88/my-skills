@@ -41,7 +41,7 @@ A one-screen orientation for the reader. It comes first and is kept short.
 
   No row is `open` and no Basis says "inferred"; a Decision row's Basis is
   the user's statement. A row nobody could settle belongs in Open Questions
-  instead. A Decision row that is a real fork ends with `→ DR-<n>`.
+  instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
   user approved them, the approval date, each Adjust made at that gate, and
   each later Approve or Adjust for a DR that departs from a decision here,
@@ -162,7 +162,7 @@ orchestrator will spawn:
 ### Phase <n> — <file or module>
 - Outcome: <one sentence: what is true when this phase is done>
 - Changes:
-  - Modify: <path:line> (<Symbol>) — <what changes>
+  - Modify: <path:line> (<Symbol>, if the lines sit in one) — <what changes>
   - Create: <path> — <responsibility>
   - Delete: <path or symbol> — <why it is now dead>
   - Test:   <tests/path>
@@ -178,6 +178,8 @@ orchestrator will spawn:
 - Depends on: <earlier phase, or "none">
 - Gated on: <each waived Q-<n> this phase, or a phase it consumes from or
   depends on, cannot build without — or omit the line>
+- Requires deployed: <the phases that must be live in production, not only
+  merged, before this one starts — or omit the line>
 - Acceptance criteria:
   - AC-<n>.1: <a check that returns PASS or FAIL>
   - AC-<n>.2: …
@@ -223,7 +225,7 @@ Two exceptions to the vertical-slice default — both common in change specs:
   migrate in batches → contract**: add the new form beside the old, move
   callers in bounded batches, delete the old form as its own final phase. If
   old and new code run side by side in production (a rolling deploy, a shared
-  schema, outside callers), that phase carries `Requires deployed: Phase <n>`,
+  schema, outside callers), that phase carries a `Requires deployed:` line,
   naming the migrate phases that must be live there, not only merged, before
   it starts.
 - **Prefactor** — when the current shape fights the change, an explicit first

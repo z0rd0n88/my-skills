@@ -111,8 +111,8 @@ Three cheap decisions, each stated to the user in one line.
   splitting it into one spec per subsystem, each producing working, testable
   software on its own. A spec covering three subsystems interleaves phases
   across boundaries no reviewer can gate. Pin each interface the split specs
-  share in one of them; the others restate it verbatim, cite that spec, and
-  build after it.
+  share in one of them; the others restate it verbatim in their own design
+  section, name that spec's path, and build after it.
 
 If the concept is too vague to calibrate, that is the interview's first
 question.
@@ -376,7 +376,7 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 - *(script, partly)* **Ledger closed.** Every row in §0 is `confirmed` or `corrected`, and its
   Basis is a `path:line` or a user statement (always a user statement for a
   Decision row), never "inferred". A row nobody could settle becomes an Open
-  Question. Every Decision row that is a real fork points to its `DR-<n>`.
+  Question. Every Decision row that is a major decision points to its `DR-<n>`.
   Every row added after Phase 2 has gone to the user, one line each, and its
   Basis records their Approve or Adjust.
 - Every dependency carries a version you verified.
@@ -450,7 +450,7 @@ there. See [`references/handoff-contract.md`](references/handoff-contract.md).
 - [ ] Phase 4: every phase has ≥1 negative-path criterion
 - [ ] Phase 4b: adversarial read dispatched after the checks passed, its seven
       answers triaged (mechanical → fix and re-run; decision-shaped → Open
-      Question), or its absence stated; re-dispatched only as Phase 4b allows
+      Question), or its absence or failure stated; re-dispatched only as Phase 4b allows
 - [ ] Phase 4: Open Questions empty — or every entry explicitly waived by the
       user, marked in the spec, and reported as partial
 - [ ] Phase 5: Build Plan appended — waves drawn from `Consumes`/`Produces`,
