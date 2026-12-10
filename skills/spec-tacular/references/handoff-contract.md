@@ -119,10 +119,11 @@ Three phrasing rules on top of the pattern:
 - **At least one negative-path criterion per phase** — what must NOT happen and
   what the caller sees instead. An AC set of happy paths only means every
   failure branch ships as the implementer's guess.
-- **Mark `[cross-phase]` criteria** — ones only checkable after a later phase
-  lands. The marker is advisory: no current grader parses it, but it tells a
-  per-phase reader (human or future grader) that the missing evidence is a
-  sequencing artifact, so a FAIL on it is not read as a defect.
+- **No criterion waits on a later phase.** One only checkable after a later
+  phase lands belongs to that later phase: `baton-runner`'s review marks a
+  phase CLEAN only when every criterion has a passing test, so it would stall
+  the earlier one. The checker FAILs a `[cross-phase]` marker, and any marker
+  on a criterion but `[constraint]` and `[gated: Q-<n>]`.
 
 ## Closing the loop
 
@@ -137,8 +138,9 @@ Start:  /baton-runner  (phases 1-N from §7)
 ```
 
 If a phase carries `Requires deployed:`, the list stops before its wave, e.g.
-`/baton-runner  (phases 1, 2 from §7)`, and the same line says to resume once
-the named phases are live in production.
+`/baton-runner  (phases 1, 2 from §7)`, and the same line gives the scoped
+command that resumes from that phase once those phases are live in production,
+e.g. `/baton-runner  (phases 3 from §7)` (build-plan.md, "Waves").
 
 A spec with user-waived open questions is **partial**, never "ready" — report
 it as such, naming every gated phase (dependents included; see SKILL.md,

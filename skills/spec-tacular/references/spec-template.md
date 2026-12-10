@@ -37,7 +37,7 @@ A one-screen orientation for the reader. It comes first and is kept short.
   No row is `open` and no Basis says "inferred". A Basis starts with
   `user statement`, `user:`, `Approve` or `Adjust`; an Assumption row's may
   instead start with a backticked `path:line`, `probe <YYYY-MM-DD>:` and the
-  read-only request, or a docs URL. A row nobody could settle belongs in
+  read-only request (a credential in it as `[redacted]`), or a docs URL. A row nobody could settle belongs in
   Open Questions instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
   user approved them, the approval date, each Adjust made at that gate, and
@@ -70,10 +70,11 @@ solution runs in.
   requirements ("selecting A restricts B") listed explicitly, separate from the
   independent FR list. Branching logic left implicit is branching logic the
   implementer invents.
-- **Non-functional** — performance, security, scale, accessibility, compliance.
-  Give numbers, not adjectives — and with every number, the **measurement
-  method**: the tool, the query or fixture, and the time window. A target nobody
-  can measure is an adjective wearing digits.
+- **Non-functional** — performance, security, scale, accessibility, compliance,
+  each its own `NFR-<n>:` item that a criterion cites, like an FR. Give numbers,
+  not adjectives — and with every number, the **measurement method**: the tool,
+  the query or fixture, and the time window. A target nobody can measure is an
+  adjective wearing digits.
 - **Terminology** — every domain noun used in an FR or an interface signature
   resolves to one canonical term. "Account" meaning Customer in FR-2 and User in
   FR-7 becomes two different types at build time. Where a term is overloaded,
@@ -273,10 +274,10 @@ new `AC-<phase>.<n>`:
 - for services: an observability check (the log line, metric, or alert that
   proves the thing is alive in production)
 
-Mark any criterion that can only pass after a *later* phase also lands as
-`[cross-phase]` — an advisory marker (no current grader parses it) telling a
-per-phase reader the missing evidence is a sequencing artifact, so a FAIL on
-it is not read as a defect.
+Put any criterion that can only pass after a *later* phase also lands in that
+later phase; the checker FAILs a `[cross-phase]` marker (see
+[`handoff-contract.md`](handoff-contract.md), "Writing a criterion a
+conformance pass can grade").
 
 Then the traceability matrix, so no requirement ships unproven:
 
@@ -284,8 +285,8 @@ Then the traceability matrix, so no requirement ships unproven:
 |---|---|---|---|
 | FR-1 | AC-1.2 | `POST /sync` with a stale token returns 401 | `tests/test_auth.py::test_stale_token` |
 
-Every `FR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
-least once — **and in both directions**: any other AC citing no FR is either
+Every `FR-<n>` and `NFR-<n>` appears at least once. Every `AC-<n>.<m>` from §7 appears at
+least once — **and in both directions**: any other AC citing no FR or NFR is either
 scope creep or a goal dressed as a check; cut it or write the requirement it
 proves. A `[constraint]` AC restates §4, so its row's FR cell reads `§4`.
 **Restate the criterion text here** rather than only its ID — restated text

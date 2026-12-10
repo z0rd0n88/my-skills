@@ -22,6 +22,8 @@ GOOD = """# Spec — Sync
 | L-1 | Assumption | Notes live in `notes/` | `src/store.py:12` | confirmed |
 | L-2 | Decision | Use S3, not GCS | user statement | corrected |
 
+- **Base commit** — `1a2b3c4`
+
 ## 4. Requirements
 - FR-1: MUST upload changed notes.
 - FR-2: MUST NOT upload unchanged notes.
@@ -118,6 +120,9 @@ WAIVED_Q1 = ("## 10. Open Questions\n- Q-1: Which bucket? — blocks: Phase 2\n"
              "  Recommendation: A\n  Impact of waiting: Phase 2 waits\n")
 
 
+PARTIAL_START = "`/baton-runner` (phases 1 from §7); Phase 2 is gated on Q-1."
+
+
 def gate_phase_2(text, add_question=True):
     """Gate Phase 2 on a waived Q-1 and take it out of the Build Plan."""
     if add_question:
@@ -125,7 +130,11 @@ def gate_phase_2(text, add_question=True):
     return (text.replace("- Depends on: Phase 1\n", "- Depends on: Phase 1\n- Gated on: Q-1\n")
             .replace("  - AC-2.1:", "  - [gated: Q-1] AC-2.1:")
             .replace("| 2 | 2 | one session | consumes 1 |\n", "")
-            .replace("| 2 | addyosmani-test-driven-development | dw-review | logic |\n", ""))
+            .replace("| 2 | addyosmani-test-driven-development | dw-review | logic |\n", "")
+            .replace("`/baton-runner` over §7.", PARTIAL_START))
+
+
+ALL_GATED_START = "Nothing to build yet: Phases 1 and 2 are gated on Q-1."
 
 
 class GoodSpec(unittest.TestCase):
@@ -252,7 +261,7 @@ class Breaks(unittest.TestCase):
                 .replace("| 1 | 1 | one session | contract phase |\n", "")
                 .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
         self.assertFails(text, "gating", "Phase 2 builds on a phase gated on Q-1")
-        rep = run(gate_phase_2(text, add_question=False))
+        rep = run(gate_phase_2(text, add_question=False).replace(PARTIAL_START, ALL_GATED_START))
         self.assertFalse(rep.failed, rep.render())
 
     def test_unqualified_consume_still_gates(self):
@@ -279,6 +288,128 @@ class Breaks(unittest.TestCase):
             with self.subTest(basis=basis):
                 self.assertFails(GOOD.replace("| Use S3, not GCS | user statement |", f"| Use S3, not GCS | {basis} |"),
                                  "ledger", "L-2")
+
+    # --- phase edges and Start here commands (T1-T4) ---
+    PHASE_3 = ("### Phase 3 — Export\n- Outcome: notes can be exported.\n- Files:\n"
+               "  - Create: `src/sync/export.py` — export\n- Interfaces:\n  - Consumes: {consumes}\n"
+               "  - Produces: none\n- Non-goals: anything else.\n- Depends on: {depends}\n{extra}"
+               "- Acceptance criteria:\n  - AC-3.1: given a note, when export runs, then it is put; "
+               "a failed put raises `AuthError` (FR-1)\n\n")
+
+    def three_phases(self, consumes="`SyncClient.put`", depends="Phase 1.", extra="",
+                     waves="| 2 | 2, 3 | parallel, one worktree each | both consume only wave 1 |\n"):
+        """GOOD plus Phase 3; Phase 2 produces an unrelated `Index.put`."""
+        return (GOOD.replace("## 9. Testing", self.PHASE_3.format(consumes=consumes, depends=depends, extra=extra)
+                             + "## 9. Testing")
+                .replace("  - Produces: `diff(old: Manifest, new: Manifest) -> list[str]`",
+                         "  - Produces: `Index.put(note: Note) -> None`")
+                .replace("| Modify | manifest diffing |\n", "| Modify | manifest diffing |\n"
+                         "| `src/sync/export.py` | Create | export |\n")
+                .replace("`tests/test_index.py::test_skip` |\n", "`tests/test_index.py::test_skip` |\n"
+                         "| FR-1 | AC-3.1 | export puts | `tests/test_export.py::test_put` |\n")
+                .replace("| dw-review | logic |\n", "| dw-review | logic |\n"
+                         "| 3 | addyosmani-test-driven-development | dw-review | logic |\n")
+                .replace("| 2 | 2 | one session | consumes 1 |\n", waves))
+
+    def test_same_method_of_another_class_is_no_edge(self):
+        for consumes in ("`SyncClient.put`", "`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`",
+                         "`src/sync/client.py::SyncClient.put`", "`from src.sync.client import SyncClient`"):
+            with self.subTest(consumes=consumes):
+                rep = run(self.three_phases(consumes))
+                self.assertFalse(rep.failed, rep.render())
+        gated = (gate_phase_2(self.three_phases(waves="| 2 | 2 | one session | consumes 1 |\n"))
+                 .replace("| 1 | 1 | one session | contract phase |\n",
+                          "| 1 | 1 | one session | contract phase |\n| 2 | 3 | one session | consumes 1 |\n")
+                 .replace(PARTIAL_START, "`/baton-runner` (phases 1, 3 from §7); Phase 2 is gated on Q-1."))
+        rep = run(gated)
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_consumes_of_a_later_producer_still_links(self):
+        for consumes in ("`Index.put`", "`Index.put(note: Note) -> None` from `src/sync/index.py`",
+                         "`src/sync/index.py::Index.put`", "`from src.sync.index import Index`",
+                         "`put`", "`index.put`"):
+            with self.subTest(consumes=consumes):
+                self.assertFails(self.three_phases(consumes), "build-plan", "Phase 3 builds on Phase 2")
+
+    REQUIRES_2 = "- Depends on: Phase 1\n- Requires deployed: Phase 1\n"
+    STOP_1 = "`/baton-runner` (phases 1 from §7); once Phase 1 is live in production, "
+
+    def test_start_here_command_spellings_fail(self):
+        text = GOOD.replace("- Depends on: Phase 1\n", self.REQUIRES_2)
+        for cmd in ("`/my-skills:baton-runner` over §7.", "`/my-skills:baton-runner-managed docs/specs/sync.md`",
+                    "`my-skills:big-next-job` with this spec as the brief.", "Run baton-runner over every phase in §7.",
+                    "Run big-next-job with this spec as the brief.", "`/spec-to-test-development docs/specs/sync.md`",
+                    "`/spec-to-test-development docs/specs/sync.md (phases 1 from §7)`", "**/baton-runner** over §7.",
+                    "`/baton-runner`   over §7", "`/baton-runner` (phases 1 and Phase 2 from §7)",
+                    "`/baton-runner` (phases 1 from §7 and 2)", "`/baton-runner (phases 1, phase 2)`",
+                    "`/baton-runner` (phases 1 from §7), then `/baton-runner-managed` over §7."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(text.replace("`/baton-runner` over §7.", cmd), "build-plan", "in one command")
+
+    def test_taught_start_here_forms_pass(self):
+        text = GOOD.replace("- Depends on: Phase 1\n", self.REQUIRES_2)
+        for cmd in ("`/baton-runner (phases 1 from §7)`; once Phase 1 is live in production, "
+                    "`/baton-runner (phases 2 from §7)`.",
+                    "/baton-runner docs/specs/sync.md (phases 1 from §7); once Phase 1 is live in production, "
+                    "/baton-runner docs/specs/sync.md (phases 2 from §7).",
+                    "/baton-runner  (phases 1 from §7); once Phase 1 is live in production, /baton-runner  (phase 2).",
+                    "`/my-skills:baton-runner` (phases 1 from §7); once Phase 1 is live in production, "
+                    "`/my-skills:baton-runner` (phases 2 from §7).",
+                    self.STOP_1 + "`/baton-runner` (phases 2 from §7).\n3. Checkpoint: AC-1.1 passes; see "
+                    "`skills/baton-runner/SKILL.md`, `baton-pass` and `/baton-runner-v2`."):
+            with self.subTest(cmd=cmd):
+                rep = run(text.replace("`/baton-runner` over §7.", cmd))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_start_here_runs_gated_phase_fails(self):
+        for cmd in ("`/baton-runner` over §7's phases.", "`/baton-runner` (phases 1, 2 from §7)",
+                    "`/baton-runner` (phases 1-N from §7)", "`/spec-to-test-development docs/specs/sync.md`",
+                    "`/big-next-job docs/specs/sync.md`", "**/baton-runner** (phases 2 from §7)",
+                    "`/baton-runner` (phases 1 and Phase 2 from §7)",
+                    "`/baton-runner` (phases 1 from §7), then `/baton-runner` (phase 2 from §7)"):
+            with self.subTest(cmd=cmd):
+                self.assertFails(gate_phase_2(GOOD).replace(PARTIAL_START, cmd + " Phase 2 is gated on Q-1."),
+                                 "build-plan", "Phase 2, which is gated")
+        rep = run(gate_phase_2(GOOD).replace(PARTIAL_START, "/baton-runner  (phases 1 from §7). Phase 2: gated on Q-1."))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_start_here_skips_a_phase_it_builds_on_fails(self):
+        text = self.three_phases("`Index.put`", waves="| 2 | 2 | one session | consumes 1 |\n"
+                                 "| 3 | 3 | one session | consumes 2 |\n")
+        for cmd in ("`/baton-runner` (phases 1, 3 from §7).",
+                    "`/baton-runner` (phases 3 from §7), then `/baton-runner` (phases 1, 2 from §7).",
+                    "`/baton-runner (phases 1 from §7)`, then `/baton-runner (phases 3 from §7)`."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(text.replace("`/baton-runner` over §7.", cmd), "build-plan",
+                                 "Phase 3 before Phase 2, which it builds on")
+        for cmd in ("`/baton-runner` (phases 1-3 from §7).", "`/baton-runner` over §7.",
+                    "`/baton-runner` (phases 1, 2 from §7), then `/baton-runner` (phases 3 from §7)."):
+            with self.subTest(cmd=cmd):
+                rep = run(text.replace("`/baton-runner` over §7.", cmd))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_resume_without_a_command_fails(self):
+        chain = self.three_phases("none", depends="Phase 2.", extra="- Requires deployed: Phase 2\n",
+                                  waves="| 2 | 2 | one session | consumes 1 |\n| 3 | 3 | one session | after deploy |\n"
+                                  ).replace("- Depends on: Phase 1\n", self.REQUIRES_2)
+        for cmd, phase in (("`/baton-runner` (phases 1 from §7); resume with the rest once Phase 1 is live in production.", 2),
+                           ("`/baton-runner` (phases 1 from §7); then run the remainder of §7 once it is live.", 2),
+                           (self.STOP_1 + "continue with everything else.", 2),
+                           (self.STOP_1 + "`/baton-runner` (phases 2 from §7); then the rest once Phase 2 is live.", 3),
+                           ("`/baton-runner` (phases 2 from §7), then `/baton-runner` (phases 1 from §7).", 3)):
+            with self.subTest(cmd=cmd):
+                self.assertFails(chain.replace("`/baton-runner` over §7.", cmd), "build-plan",
+                                 f"no Start here command runs Phase {phase}")
+        self.assertFails(chain.replace("`/baton-runner` over §7.", "`/baton-runner` (phases 2 from §7), then "
+                                       "`/baton-runner` (phases 1 from §7)."), "build-plan", "before any command runs Phase 1")
+        linear = chain.replace("- Requires deployed: Phase 2\n", "")
+        for text, cmd in ((chain, self.STOP_1 + "`/baton-runner` (phases 2 from §7); once Phase 2 is live in "
+                           "production, `/baton-runner` (phases 3 from §7)."),
+                          (linear, "`/baton-runner (phases 1 from §7)`, then once Phase 1 is live, "
+                           "`/baton-runner (phases 2, 3 from §7)`.")):
+            with self.subTest(cmd=cmd):
+                rep = run(text.replace("`/baton-runner` over §7.", cmd))
+                self.assertFalse(rep.failed, rep.render())
 
     def test_consumer_in_producer_wave_fails(self):
         self.assertFails(GOOD.replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"),
@@ -475,7 +606,8 @@ class Breaks(unittest.TestCase):
         both = (gate_phase_2(GOOD).replace("- Depends on: none\n", "- Depends on: none\n- Gated on: Q-1\n")
                 .replace("  - AC-1.", "  - [gated: Q-1] AC-1.")
                 .replace("| 1 | 1 | one session | contract phase |\n", "")
-                .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
+                .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", "")
+                .replace(PARTIAL_START, ALL_GATED_START))
         for blocks in ("blocks: Phases 1 and 2", "blocks: Phase 1, Phase 2", "blocks: Phase 1"):
             with self.subTest(blocks=blocks):
                 rep = run(both.replace("blocks: Phase 2", blocks))
@@ -728,6 +860,168 @@ class Breaks(unittest.TestCase):
         text = (GOOD.replace("- Depends on: Phase 1\n", "- Depends on: Phase 1\n- Requires deployed: Phase 1\n")
                 .replace("`/baton-runner` over §7.", "`/baton-runner` (phase 1 from §7). Stop there: Phase 2 "
                          "starts only once Phase 1 is live in production, then `/baton-runner` (phase 2 from §7)."))
+        rep = run(text)
+        self.assertFalse(rep.failed, rep.render())
+
+    # --- secrets in the forms a probe or config read yields (T5); literals assembled as above ---
+    JWT = "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+    BASIC = "YWRtaW46cHJv" + "ZC1wYXNzd29yZA=="
+
+    def test_probe_and_config_secrets_fail(self):
+        for extra in (f"probe 2026-12-01: GET https://api.vendor.com/v1/items -H \"Authorization: Bearer {self.JWT}\"",
+                      "probe 2026-12-01: GET https://acct.blob.core.windows.net/c/x?sv=2022-11-02&sig="
+                      + "Zx9kQ2b7lP0aR8mT3vY6wC1nE4hJ5sD2fG7kL9pQ0rU%3D",
+                      "password: " + "Hunter2-Prod-Db-9f8a", "api_key: " + "9f8a7c6e5d4b3a2f1e0d9c8b7a6f5e4d",
+                      "DB_PASSWORD: " + "s3cr3t-pr0d-value", "client_secret = \"" + "c0ffee-real-secret-value-123\"",
+                      f"Authorization: Basic {self.BASIC}"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_probe_and_config_secret_bypasses_fail(self):
+        for extra in (f"`{{\"id_token\": \"{self.JWT}\"}}`", "authorization: bearer " + "abcDEF123ghiJKL456mnoPQR",
+                      "`-H 'Authorization: Bearer " + "abcDEF123ghiJKL456mno'`",
+                      "GET /cb?state=x&access_token=" + "ya29a0AfH6SMBx3k9", "?X-Amz-Signature=" + "3f9a8b7c6d5e4f3a2b1c",
+                      "`X-Api-Key: " + "9f8a7c6e5d4b3a2f1e0d`", "X-Auth-Token: " + "7c6e5d4b3a2f1e0d9c8b",
+                      "password = '" + "Hunter2-Prod-Db-9f8a'", "password:    " + "Hunter2-Prod-Db-9f8a",
+                      "`{\"secret\": \"" + "9f8a7c6e5d4b3a2f\"}`", "token: [redacted], api_key: " + "9f8a7c6e5d4b3a2f1e0d",
+                      "password: $" + "Hunter2-Prod-Db-9f8a", "api_key: [redacted]" + "9f8a7c6e5d4b3a2f"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_redacted_probe_and_prose_pass(self):
+        for extra in ("probe 2026-12-01: GET https://api.vendor.com/v1/items -H \"Authorization: Bearer [redacted]\" "
+                      "-> 200", "`Authorization: Bearer <token>`", "`Authorization: Bearer ${VENDOR_TOKEN}`",
+                      "`Authorization: Bearer $VENDOR_TOKEN`", "`?sv=2022-11-02&sig=[redacted]`", "password: $DB_PASSWORD",
+                      "password: [redacted], from `.env:3`", "secret: AES-256-GCM, rotated every 90 days",
+                      "token: base64url-encoded, 32 random bytes", "admin API uses HTTP Basic authentication/authorization",
+                      "wrapped in Bearer AuthenticationMiddleware", "`GET /objects?key=notes/2026-12-01/a.md`",
+                      "`GET /items?page_token=Cg0xNzAxMjM0NTY3ODk`",
+                      "`{\"next_token\": \"abc123def456ghi\"}` is page 2", "`api-version: 2024-05-01-preview`"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse(rep.failed, rep.render())
+
+    # --- Base commit (T7) ---
+    BASE = "- **Base commit** — `1a2b3c4`\n"
+
+    def test_missing_base_commit_fails(self):
+        self.assertFails(GOOD.replace(self.BASE, ""), "ledger", "Base commit")
+
+    def test_base_commit_bypasses_fail(self):
+        for line in ("- Base commit: HEAD\n", "- **Base commit** — the SHA (`git rev-parse HEAD`) the citations were read at\n",
+                     "- Base commit: `main`\n", "- Base commit: `1a2b3c`\n", "- Base commit:\n",
+                     "- Base commit: " + "1a2b3c4d5e" * 4 + "f\n", "- Outline: written at base commit 1a2b3c4.\n"):
+            with self.subTest(line=line):
+                self.assertFails(GOOD.replace(self.BASE, line), "ledger", "Base commit")
+        moved = GOOD.replace(self.BASE, "").replace("### File manifest", "- Base commit: `1a2b3c4`\n\n### File manifest")
+        self.assertFails(moved, "ledger", "Base commit")
+
+    def test_base_commit_forms_pass(self):
+        for line in ("- Base commit: " + "1a2b3c4d5e" * 4 + " (main)\n", "- **Base commit:** `1A2B3C4`\n",
+                     "Base commit — 1a2b3c4\n", "  - Base commit: `1a2b3c4`\n", "- *Base commit* - 1a2b3c4\n"):
+            with self.subTest(line=line):
+                rep = run(GOOD.replace(self.BASE, line))
+                self.assertFalse(rep.failed, rep.render())
+
+    # --- non-functional requirements (T8) ---
+    FR2 = "- FR-2: MUST NOT upload unchanged notes.\n"
+    NFR_AC = "  - AC-2.2: given 10k notes, when sync runs, then it ends in under 30 s (NFR-1)\n"
+
+    def with_nfr(self, block, ac=True, row="| NFR-1 | AC-2.2 | 10k notes in under 30 s | `bench/sync.py` |\n"):
+        text = GOOD.replace(self.FR2, self.FR2 + block)
+        if ac:
+            text = text.replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2)\n" + self.NFR_AC)
+            text = text.replace("| `tests/test_index.py::test_skip` |\n", "| `tests/test_index.py::test_skip` |\n" + row)
+        return text
+
+    def test_unnumbered_nfr_fails(self):
+        self.assertFails(self.with_nfr("- Non-functional: a sync of 10k notes MUST finish in under 30 s, measured "
+                                       "with `bench/sync.py`; tokens MUST be rate-limited to 5 req/s.\n", ac=False),
+                         "traceability", "NFR-<n>")
+
+    def test_nfr_reaching_no_criterion_fails(self):
+        self.assertFails(self.with_nfr("- Non-functional:\n  - NFR-1: 10k notes sync in under 30 s.\n", ac=False),
+                         "traceability", "NFR-1 reaches no acceptance criterion")
+
+    def test_unnumbered_nfr_bypasses_fail(self):
+        for block in ("- **Non-functional:** 10k notes in under 30 s\n",
+                      "\n### Non-functional\n- 10k notes in under 30 s\n",
+                      "\n### Non-functional requirements\n| Target | Method |\n|---|---|\n| 10k notes in 30 s | bench |\n",
+                      "\n**Nonfunctional** — p95 under 200 ms\n",
+                      "- Non-functional\n  - Performance\n    - 10k notes in 30 s\n",
+                      "\n### 4.2 Non-functional\nA sync of 10k notes ends in 30 s.\n",
+                      "\n### 4.2 Non-functional\n#### Latency\n- p95 under 200 ms\n",
+                      "- Non-functional: none beyond FR-1, and 10k notes in 30 s\n",
+                      "- Non-functional (measured on CI, 5 runs):\n  - NFR-1: 10k notes in under 30 s\n"):
+            with self.subTest(block=block):
+                self.assertFails(self.with_nfr(block), "traceability", "NFR-<n>")
+        self.assertFails(self.with_nfr("- Non-functional: NFR-1 10k notes in 30 s\n", ac=False),
+                         "traceability", "NFR-1 reaches no")
+        self.assertFails(self.with_nfr("- Non-functional:\n  - NFR-1: 10k in 30 s.\n").replace("(NFR-1)", "(NFR-7)")
+                         .replace("| NFR-1 |", "| NFR-7 |"), "traceability", "NFR-7 is cited but defined nowhere")
+
+    def test_numbered_nfr_forms_pass(self):
+        item = "  - NFR-1: a sync of 10k notes MUST finish in under 30 s, measured with `bench/sync.py` over 5 runs.\n"
+        for block in ("- Non-functional:\n" + item,
+                      "- **Non-functional** — performance, security, scale, accessibility, compliance.\n" + item,
+                      "\n### Non-functional\n" + item.lstrip(),
+                      "\n### Non-functional\n| ID | Target | Method |\n|---|---|---|\n| NFR-1 | 10k notes in 30 s | bench |\n",
+                      "- **Non-functional**\n" + item + "    over a warm cache, 3 runs\n    - tool: `bench/sync.py --n 10000`\n",
+                      "- NFR-1: 10k notes in under 30 s.\n",
+                      "- **Non-functional** — performance, security, scale, accessibility, compliance,\n  each its own "
+                      "`NFR-<n>:` item that a criterion cites, like an FR. Give numbers,\n  not adjectives.\n" + item,
+                      "- **Imposed** — compatibility, performance budgets (each its own `NFR-<n>:` item\n"
+                      "  that a criterion cites):\n" + item):
+            with self.subTest(block=block):
+                rep = run(self.with_nfr(block))
+                self.assertFalse(rep.failed, rep.render())
+        rep = run(self.with_nfr("- Non-functional: none.\n", ac=False))
+        self.assertFalse(rep.failed, rep.render())
+
+    def test_nfr_near_misses_pass(self):
+        for text in (GOOD.replace(self.FR2, self.FR2 + "Non-functional requirements are covered in 2 later specs.\n"),
+                     GOOD.replace("- Non-goals: deletes.", "- Non-goals: non-functional tuning of 3 knobs."),
+                     GOOD.replace("MUST NOT upload unchanged notes.", "MUST NOT upload unchanged notes; "
+                                  "non-functional: 3 retries.")):
+            with self.subTest(text=text[:0]):
+                rep = run(text)
+                self.assertFalse(rep.failed, rep.render())
+        # FR-<n> and NFR-<n> are different IDs: citing one does not reach the other
+        self.assertFails(self.with_nfr("- FR-3: MAY log.\n- NFR-3: 10k notes in 30 s.\n", ac=False)
+                         .replace("(FR-2)\n", "(FR-2, NFR-3)\n", 1), "traceability", "FR-3 reaches no")
+
+    def test_cross_phase_marker_fails(self):
+        self.assertFails(GOOD.replace("  - AC-2.1:", "  - [cross-phase] AC-2.1:"), "criteria", "cross-phase")
+
+    def test_cross_phase_suffix_spellings_fail(self):
+        for tail in (" [Cross Phase]", " `[cross_phase]`", " (**cross-phase**)", " — cross-phase:  later"):
+            with self.subTest(tail=tail):
+                self.assertFails(GOOD.replace("then no put is issued (FR-2)\n",
+                                              f"then no put is issued (FR-2){tail}\n"), "criteria", "cross-phase")
+
+    def test_bold_cross_phase_prefix_fails(self):
+        self.assertFails(GOOD.replace("  - AC-2.1:", "  - **[cross-phase]** AC-2.1:"), "criteria", "cross-phase")
+
+    def test_cross_phase_on_continuation_line_fails(self):
+        self.assertFails(GOOD.replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2)\n"
+                                      "    *Cross-phase: passes once Phase 3 lands.*\n"), "criteria", "cross-phase")
+
+    def test_unknown_criterion_marker_fails(self):
+        for tag in ("[deferred]", "[after Phase 3]", "[ ] [later]", "[constraint][xphase]", "[Constraint]"):
+            with self.subTest(tag=tag):
+                self.assertFails(GOOD.replace("  - AC-2.1:", f"  - {tag} AC-2.1:"), "criteria", "criterion markers")
+
+    def test_known_criterion_markers_pass(self):
+        gated = gate_phase_2(GOOD).replace("  - [gated: Q-1] AC-2.1:", "  - [gated:Q-1] [constraint] AC-2.1:")
+        for text in (gated, GOOD.replace("  - AC-1.1:", "  - [ ] AC-1.1:").replace("  - AC-1.2:", "  - [x] AC-1.2:")):
+            rep = run(text)
+            self.assertFalse(kinds(rep, "criteria"), rep.render())
+
+    def test_cross_phase_word_outside_criteria_passes(self):
+        text = (GOOD.replace("Non-goals: deletes.", "Non-goals: cross-phase caching.")
+                .replace("- Decision: S3\n", "- Decision: S3, a cross-phase choice\n")
+                .replace("then no put is issued (FR-2)\n", "then no put is issued (FR-2), per "
+                         "`tests/test_index.py::test_cross_phase_skip`\n"))
         rep = run(text)
         self.assertFalse(rep.failed, rep.render())
 

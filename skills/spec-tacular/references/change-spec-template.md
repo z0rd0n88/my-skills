@@ -42,7 +42,7 @@ A one-screen orientation for the reader. It comes first and is kept short.
   No row is `open` and no Basis says "inferred". A Basis starts with
   `user statement`, `user:`, `Approve` or `Adjust`; an Assumption row's may
   instead start with a backticked `path:line`, `probe <YYYY-MM-DD>:` and the
-  read-only request, or a docs URL. A row nobody could settle belongs in
+  read-only request (a credential in it as `[redacted]`), or a docs URL. A row nobody could settle belongs in
   Open Questions instead. A Decision row that is a major decision (§6) ends with `→ DR-<n>`.
 - **Approved blueprint** — the Phase 2 load-bearing decisions exactly as the
   user approved them, the approval date, each Adjust made at that gate, and
@@ -102,8 +102,9 @@ What the solution may not do, split into:
 - **Established empirically** — what you tested and observed about the platform
   or environment, with how you observed it. These are facts with a shelf life;
   say what would invalidate them.
-- **Imposed** — compatibility, performance budgets, the contracts from §2, and
-  anything the user ruled in or out at the Phase 2 gate.
+- **Imposed** — compatibility, performance budgets (each its own `NFR-<n>:` item
+  that a criterion cites), the contracts from §2, and anything the user ruled in
+  or out at the Phase 2 gate.
 
 ### Global constraints
 The subset every phase inherits — version floors, dependency limits, naming
@@ -266,14 +267,14 @@ implementer makes without you, in fresh context, at build time:
   dependency failure, permission denied; at least **one negative-path
   criterion per phase**; an observability check where the component is a
   service. Each applicable miss becomes a new `AC-<phase>.<n>`.
-- Mark criteria that can only pass after a later phase lands as
-  `[cross-phase]` — an advisory marker (no current grader parses it) telling a
-  per-phase reader the missing evidence is a sequencing artifact, not a
-  defect.
+- Put criteria that can only pass after a later phase lands in that later
+  phase; the checker FAILs a `[cross-phase]` marker (see
+  [`handoff-contract.md`](handoff-contract.md), "Writing a criterion a
+  conformance pass can grade").
 
 Then the traceability matrix:
 
-| D`<n>` / FR | Criterion | Check | Test |
+| D`<n>` / FR / NFR | Criterion | Check | Test |
 |---|---|---|---|
 | D1 | AC-2.1 | classifier returns within 2 s under a held lock | `tests/test_hook.py::test_no_deadlock` |
 

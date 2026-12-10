@@ -344,11 +344,11 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 - **Nothing referenced but undefined.** Every type, function, and config key
   named in a phase appears in the file manifest or an earlier phase's
   `Produces`.
-- *(script)* Every `FR-<n>` (or `D<n>` in a change spec) appears in at least one
+- *(script)* Every `FR-<n>` and `NFR-<n>` (or `D<n>` in a change spec) appears in at least one
   acceptance criterion, and every file in the manifest table (required)
   appears in exactly one owning phase — the sanctioned exception being entries an
   expand → migrate → contract or prefactor phase group explicitly shares.
-- *(script)* **Both directions.** Every `AC-<phase>.<n>` but a `[constraint]` one cites at least one FR or `D<n>` the spec defines —
+- *(script)* **Both directions.** Every `AC-<phase>.<n>` but a `[constraint]` one cites at least one FR, NFR or `D<n>` the spec defines —
   an orphan criterion is scope creep or a goal dressed as a check.
 - **No phase contradicts a global constraint.** Read each phase's Files,
   Interfaces, and criteria against the Global Constraints block; symbols are
@@ -379,7 +379,7 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
   Decision row), never "inferred". A row nobody could settle becomes an Open
   Question. Every Decision row that is a major decision points to its `DR-<n>`.
   Every row added after Phase 2 has gone to the user, one line each, and its
-  Basis records their Approve or Adjust.
+  Basis records their Approve or Adjust. §0 names its Base commit SHA.
 - *(script, partly)* No credential in the spec: a secret-shaped value
   fails; write `[redacted]` and cite where the value lives.
 - Every dependency carries a version you verified.
@@ -422,8 +422,8 @@ a one-screen **Build Plan** section to the spec, following
 The Build Plan adds no requirement or decision. If drawing the waves shows that
 §7 is wrong, fix §7 and re-run Phase 4's checks. Run `scripts/check-spec.py` again once
 the plan is in: it fails a buildable phase with no wave or no Routing row, a
-gated phase placed in a wave, and a `Requires deployed:` phase placed no later
-than a phase it names, and a Start here command that runs a phase together with one it names.
+gated phase placed in a wave, a `Requires deployed:` phase placed no later
+than a phase it names, and a Start here that runs a gated phase, runs a phase before one it builds on or with or before one it requires deployed, or gives a `Requires deployed:` phase no command of its own.
 
 ### Handoff
 
@@ -431,7 +431,8 @@ Commit the spec file alone, on a new branch if HEAD is the default branch:
 `git add <spec>`, then `git commit -m "<msg>" -- <spec>`. If
 `git log HEAD --not --remotes` then lists any other commit, ask the user
 (`AskUserQuestion`) before pushing it too; if they decline, put the spec commit
-on a new branch from the default branch's remote head and push that. Push, then tell the user the spec
+on a new branch from the default branch's remote head and push that; if §0's Base commit contains any
+of those commits, say the build waits until they reach the default branch. Push, then tell the user the spec
 path, the commit SHA, the first wave, and the one command that starts it. If
 the commit is not on `origin/main`, or was not pushed, say so: a builder that
 branches from `origin/main`, as `baton-runner` does, will not see the spec
@@ -452,7 +453,7 @@ until it lands there. See [`references/handoff-contract.md`](references/handoff-
 - [ ] Phase 3: file manifest written before phases were drawn
 - [ ] Phase 3: every major decision has reasoning + rejected alternatives
 - [ ] Phase 3: every phase has `Consumes`/`Produces` with exact signatures
-- [ ] Phase 3: per-phase `AC-<phase>.<n>` criteria; every FR mapped
+- [ ] Phase 3: per-phase `AC-<phase>.<n>` criteria; every FR and NFR mapped
 - [ ] Phase 4: `scripts/check-spec.py` exits 0, every `REVIEW` line dispositioned,
       and the unmarked checks done by reading
 - [ ] Phase 4: names and types consistent across phase boundaries

@@ -60,7 +60,7 @@ from guesswork:
 - A phase with a `Requires deployed:` line goes in a later wave than every
   phase it names. Start here's command names only the phases in waves before
   the first such phase, written right after the command as
-  `(phases <list> from §7)`, and the same step says to resume with the rest once the named phases are live in production, not only merged.
+  `(phases <list> from §7)`, and the same step gives each such phase a command that starts from it, scoped the same way and run once the phases it names are live in production, not only merged (`/baton-runner (phases 1 from §7)`, then once Phase 1 is live, `/baton-runner (phases 2, 3 from §7)`), never prose such as "resume with the rest".
 - A strictly linear spec has one phase per wave. Say so in one line. Don't
   invent parallelism.
 
@@ -85,8 +85,10 @@ Review every phase with `dw-review` when it is installed, otherwise
 
 **Orchestration**, one line in Start here:
 
-- All waves single-phase → `/baton-runner` over §7's phases, except that a
-  `Requires deployed:` phase stops the list (see Waves).
+- All waves single-phase → `/baton-runner` over §7's phases, named as
+  `(phases <list> from §7)` when a gated phase is left out (see Rules) or a
+  `Requires deployed:` phase stops the list (see Waves): a command with no
+  list, and `spec-to-test-development` always, builds every phase.
 - A wave with parallel phases → one worktree per phase (`Agent` with
   `isolation: "worktree"`, or separate sessions via
   `remote-session-orchestration`), merged in wave order. A later wave starts
@@ -107,5 +109,5 @@ checkpoint that gates wave 2. Name its criteria by `AC-<phase>.<n>` IDs.
   written.
 - In a **partial** spec, a phase gated on a waived question, directly or
   through `Consumes` / `Depends on` (see SKILL.md, "Unanswered questions
-  block the handoff"), joins no wave. List it under Start here as
-  `gated on Q-<n>`.
+  block the handoff"), joins no wave and no Start here command's phase list.
+  List it under Start here as `gated on Q-<n>`.
