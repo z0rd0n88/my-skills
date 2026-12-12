@@ -3,7 +3,7 @@
   "owner": {
     "name": "z0rd0n88"
   },
-  "description": "z0rd0n88's personal agent skills, split into five plugins: review, workflow, lateral thinking, and the vendored addyosmani and mattpocock packs.",
+  "description": "z0rd0n88's personal agent skills, split into four plugins: review, workflow, and the vendored addyosmani and mattpocock packs.",
   "plugins": [
     {
       "name": "zord-review",
@@ -69,27 +69,6 @@
         "./skills/zoom-out",
         "./skills/baton-runner",
         "./skills/teammate-handoff"
-      ]
-    },
-    {
-      "name": "zord-lateral",
-      "source": "./",
-      "strict": false,
-      "description": "Lateral thinking techniques: a router plus analogy, concept fan, inversion, provocation, random stimulus, SCAMPER, six hats and worst idea.",
-      "author": {
-        "name": "z0rd0n88"
-      },
-      "homepage": "https://github.com/z0rd0n88/my-skills",
-      "skills": [
-        "./skills/analogy",
-        "./skills/concept-fan",
-        "./skills/inversion",
-        "./skills/lateral",
-        "./skills/provocation",
-        "./skills/random-stimulus",
-        "./skills/scamper",
-        "./skills/six-hats",
-        "./skills/worst-idea"
       ]
     },
     {
