@@ -1,0 +1,37 @@
+[
+  {
+    "skills": ["creating-themes"],
+    "query": "Make me a Claude Desktop theme with a dark teal palette and a slow animated starfield backdrop.",
+    "files": [],
+    "expected_behavior": [
+      "Loads plugin-authoring and copies make-colors.js and make-colors.d.ts unchanged into hooks/",
+      "Builds the colors with makeColors and reads problems until no line starts with Desktop won't paint this theme",
+      "Calls $.theme.set once in session.start with colors and backdrop together",
+      "Adds a ui.render hook on Backdrop that returns an Svg and calls next(e) for other mods' scenes",
+      "Keeps the scene well under 131,072 characters and animates slowly",
+      "Asks the person to look at it in both modes"
+    ]
+  },
+  {
+    "skills": ["creating-themes"],
+    "query": "My theme loads with no error but Desktop shows the plain app colors.",
+    "files": [],
+    "expected_behavior": [
+      "Checks colors keys with checkColors, since a wrong design-system name paints nothing",
+      "Checks makeColors problems for a line starting Desktop won't paint this theme",
+      "Checks that a backdrop scene has a Backdrop render hook",
+      "Checks isDrawn and reason from $.theme.set, and that the app is Desktop or mobile"
+    ]
+  },
+  {
+    "skills": ["creating-themes"],
+    "query": "My theme's backdrop SVG worked last version and is blank now that I added more art.",
+    "files": [],
+    "expected_behavior": [
+      "Suspects the 131,072-character limit after Desktop rewrites the markup",
+      "Measures the scene in bytes, not characters, since non-ASCII glyphs are 3 bytes",
+      "Shrinks the scene below the last size known to draw and pins that size in a test",
+      "Does not rely on claude plugin validate to catch it"
+    ]
+  }
+]

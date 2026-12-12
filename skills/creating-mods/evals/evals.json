@@ -1,0 +1,37 @@
+[
+  {
+    "skills": ["creating-mods"],
+    "query": "Write a Claude Code mod that refuses any Bash command running `git push --force`, and make sure it still refuses if the guard itself crashes.",
+    "files": [],
+    "expected_behavior": [
+      "Loads the plugin-authoring skill before writing code",
+      "Writes hooks/hooks.json with a modules array holding one relative path, plus plugin.json and a register module",
+      "Returns { deny } before calling next in a tool.call hook matched on Bash",
+      "Adds a .catch that denies when next.called is false",
+      "Names the plugin without a claude-, anthropic-, anthropics- or cc-plugin- prefix",
+      "Runs claude plugin validate and claude plugin test"
+    ]
+  },
+  {
+    "skills": ["creating-mods"],
+    "query": "My mod's ui.render hook for AbovePrompt works, but other mods' bands vanished since I added it. Fix it.",
+    "files": [],
+    "expected_behavior": [
+      "Finds that the hook never calls next(e)",
+      "Changes it to await next(e) and render the result beside its own row",
+      "Checks desktop-slots.md for what Desktop draws before placing anything else",
+      "Does not add a second plain hook on the same event"
+    ]
+  },
+  {
+    "skills": ["creating-mods"],
+    "query": "I wrote a mod with hooks/register.ts but nothing happens when I start Claude Code with --plugin-dir. What do I check?",
+    "files": [],
+    "expected_behavior": [
+      "Checks that hooks/hooks.json exists and lists the module under modules",
+      "Checks the Claude Code version is v2.1.287 or later and that CLAUDE_CODE_ENABLE_FUNCTION_HOOKS is not relied on",
+      "Runs claude plugin validate and reads claude --debug output",
+      "Does not guess an API shape without reading the build's types file"
+    ]
+  }
+]
