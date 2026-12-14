@@ -91,7 +91,8 @@ Review every phase with `dw-review` when it is installed, otherwise
   list, and `spec-to-test-development` always, builds every phase.
 - A wave with parallel phases → one worktree per phase (`Agent` with
   `isolation: "worktree"`, or separate sessions via
-  `remote-session-orchestration`), merged in wave order. A later wave starts
+  `remote-session-orchestration`) for `(phases <list> from §7)`, listed on the
+  same terms as `/baton-runner`, merged in wave order. A later wave starts
   only after the earlier wave is merged and its checkpoint passes; a
   `Requires deployed:` phase still gets its scoped `/baton-runner` command.
 - Unattended multi-session run → `big-next-job` with this spec as the brief,

@@ -66,27 +66,42 @@ SECRET_SHAPES = [
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
     ("API key (sk-...)", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}")),
     ("JWT", re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.")),
+    ("npm token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    ("Azure account key", re.compile(r"\b(?:Account|SharedAccess)Key=[A-Za-z0-9+/]{20,}")),
+    ("Slack webhook", re.compile(r"\bhooks\.slack\.com/services/T\w+/B\w+/\w{16,}")),
+    ("SendGrid key", re.compile(r"\bSG\.[\w-]{16,}\.[\w-]{16,}")),
 ]
+CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|token|access_key|private_key"
+             r"|credentials?)")
+# an upper-case name ending _KEY, _PASS or _PWD (`OPENAI_KEY`); a bare _KEY may also be a sort or cache key
+ENV_KEY = r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD))"
 SECRET_ASSIGN = re.compile(
-    r"\b((?:[A-Za-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|token|access_key|private_key"
-    r"|credentials?))\b[\"']?\s*(=(?!=)|:)\s*"
-    r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|[^\s\"'`,;)}]*)(?=[\s\"'`,;)}]|$))",
+    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b[\"']?\s*(=(?!=)|:)\s*"
+    r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|\$\([^)\n]*\)"
+    r"|[^\s\"'`,;)}]*)(?=[\s\"'`,;)}]|$))",
     re.IGNORECASE,
 )
-URL_CRED = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@`<>]+:([^/\s@`]+)@", re.IGNORECASE)
+URL_CRED = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@`<>]*:([^/\s@`]+)@", re.IGNORECASE)
+# netrc's `password <value>`; judged by its shape (opaque())
+PASS_WORD = re.compile(r"\bpass(?:word|wd)\s+([^\s`'\",;)]+)", re.IGNORECASE)
 # a credential in a URL query, or after an Authorization scheme; judged by its shape (opaque())
 URL_QUERY_CRED = re.compile(
     r"[?&](?:sig|signature|x-amz-signature|x-goog-signature|token|access_token|id_token|refresh_token"
     r"|api[_-]?key|password|passwd|pwd|client_secret|secret)=([A-Za-z0-9%+/=_.~-]{12,})", re.IGNORECASE)
-AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic))\s+([A-Za-z0-9._~+/-]{16,}=*)")
+AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic|authorization\s*:\s*token)|Token)\s+([A-Za-z0-9._~+/-]{16,}=*)")
 # a key that names a credential, not a page or cursor token; its opaque value fails whatever the case
 CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|access_key|private_key"
-                      r"|credentials?)|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-])?token",
-                      re.IGNORECASE)
+                      r"|credentials?)|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-]?)?token"
+                      rf"|{ENV_KEY}", re.IGNORECASE)
 # values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
 NOT_SECRET = re.compile(r"|\[redacted\]|\*{3,}|…|\.\.\.|none|null|nil|true|false", re.IGNORECASE)
-SECRET_REF = re.compile(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{[A-Z_][A-Z0-9_]*\}|\$[A-Z_][A-Z0-9_]*(?![\w-])"
-                        r"|(?:os\.environ|os\.getenv|getenv|process\.env|System\.getenv|ENV|env|settings|config)[.\[(]")
+# ...or a secret manager's reference: `${X:?msg}`, `$(aws secretsmanager ...)`, a vault path, ARN or GCP secret name
+SECRET_REF = re.compile(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{[A-Z_][A-Z0-9_]*(?::?\?[^}\n]*|:?-)?\}|\$[A-Z_][A-Z0-9_]*(?![\w-])"
+                        r"|(?:os\.environ|os\.getenv|getenv|process\.env|System\.getenv|ENV|env|settings|config)[.\[(]"
+                        r"|\$\(\s*(?:aws\s+(?:secretsmanager|ssm)|vault|gcloud\s+secrets|op\s+read|az\s+keyvault"
+                        r"|kubectl\s+get\s+secrets?)\b[^)\n]*\)|vault:[\w-]+(?:/[\w#.-]+)+"
+                        r"|arn:aws[\w-]*:(?:secretsmanager|ssm):[\w-]+:\d{12}:\S+"
+                        r"|projects/[\w-]+/secrets/[\w-]+(?:/versions/(?:\d+|latest))?(?![\w/-])")
 CELL_SPLIT = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^\s*(```|~~~)")
 CODE_SPAN = re.compile(r"`[^`]*`")
@@ -100,16 +115,27 @@ PHASE_NUM = r"\d+(?:\s*[-–]\s*\d+)?"
 PHASE_LIST = re.compile(
     rf"phases?\s+{PHASE_NUM}(?:\s*(?:,\s*(?:and\s+)?|&\s*|and\s+)(?:phases?\s+)?{PHASE_NUM})*", re.IGNORECASE)
 CONSUMES_WORDS = {"none", "nothing", "from", "in", "at", "and", "via", "phase", "phases"}
-# an orchestrator named in Start here, with or without '/' and a plugin prefix; a path is not one
-COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner(?:-managed)?|big-next-job|spec-to-test-development)"
-                     r"(?![\w/-]|\.\w)")
-# what may sit between the command and its phase list: spaces, backticks, bold marks, a spec path
-SCOPE_SKIP = re.compile(r"[\s`*_]+|[^\s`()*]*[/.][^\s`()*]*")
+# an orchestrator or parallel step named in Start here, with or without '/' and a plugin prefix; a path is not one
+COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner(?:-managed)?|big-next-job|spec-to-test-development"
+                     r"|remote-session-orchestration)(?![\w/-]|\.\w)|`(Agent)\b")
+PARALLEL = {"Agent", "remote-session-orchestration"}
+# a name outside '/' and backticks is a command only after 'run', or before its phase list, a path, 'over' or 'with'
+BARE_RUN = re.compile(r"\brun\b[*_\s]*$", re.IGNORECASE)
+BARE_TAIL = re.compile(r"[*_\s]*(?:over\b|with\s+th(?:is|e)\s+spec\b|\(?\s*phases?\s+(?:\d|N\b)|[^\s`()*]*/|\S+\.md\b)",
+                       re.IGNORECASE)
+# what may sit between the command and its phase list: spaces, backticks, bold marks, a spec path, big-next-job's brief
+SCOPE_SKIP = re.compile(r"[\s`*_]+|[^\s`()*]*[/.][^\s`()*]*|with\s+th(?:is|e)\s+spec\s+as\s+(?:the|its)\s+brief,?"
+                        r"|scoped\s+as\b", re.IGNORECASE)
 SCOPE_LIST = r"(?:\d+|N)\b(?:\s*(?:[-–]|,\s*(?:and\s+)?|&|and\s)\s*(?:phases?\s+)?(?:\d+|N)\b)*"
 COMMAND_SCOPE = re.compile(
     rf"\(\s*phases?\s+({SCOPE_LIST})(?:\s+from\s+§\s*7)?\s*\)|(?:(?:over|for|on)\s+)?phases?\s+({SCOPE_LIST})",
     re.IGNORECASE)
+PAREN_SCOPE = re.compile(rf"\(\s*phases?\s+({SCOPE_LIST})\s+from\s+§\s*7\s*\)", re.IGNORECASE)
 LEAD_NAME = re.compile(r"[A-Za-z_][\w.]*")
+# declaration words before the name a span gives: `class SyncClient`, `async def diff(...)`, `pub fn put`
+DECL_WORDS = re.compile(r"(?:(?:export|default|pub(?:\([\w ]*\))?|public|private|protected|internal|static|abstract"
+                        r"|final|sealed|async|def|class|function|interface|type|const|let|var|struct|enum|trait"
+                        r"|fn|fun|func(?:\s+\([^()]*\))?)\s+)*")
 
 HARD_TOKENS = re.compile(r"\b(TBD|TODO|FIXME|XXX)\b")
 # a token with no word after it reads as a placeholder; "the TODO app" does not
@@ -407,6 +433,11 @@ def check_phases(phases: list[Phase], change: bool, rep: Report) -> None:
                 rep.review("negative-path", p.start, f"Phase {p.n}: no criterion reads as a negative path")
 
 
+def lead_name(span: str) -> re.Match | None:
+    """The name a code span starts with, past any declaration words."""
+    return LEAD_NAME.match(span, DECL_WORDS.match(span).end())
+
+
 def consumed_names(span: str) -> list[str]:
     """Symbol names a Consumes code span relies on; paths are skipped."""
     span = span.strip()
@@ -418,7 +449,7 @@ def consumed_names(span: str) -> list[str]:
         span = node.group(1)
     elif "/" in span or span.startswith("import "):
         return []
-    m = LEAD_NAME.match(span)
+    m = lead_name(span)
     if not m:
         return []
     name = m.group(0).rstrip(".")
@@ -444,7 +475,7 @@ def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
     when no earlier phase matches so, by its last dotted part, so `put` and
     `client.put` still reach `SyncClient.put` but `SyncClient.put` skips `Index.put`."""
     made = {q.n: {m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
-                  for m in [LEAD_NAME.match(t.strip("`"))] if m} for q in phases}
+                  for m in [lead_name(t.strip("`"))] if m} for q in phases}
     edges = {p.n: set(p.depends) - {p.n} for p in phases}
     for p in phases:
         earlier = {n: names for n, names in made.items() if n < p.n}
@@ -658,15 +689,26 @@ def check_secrets(lines: list[str], rep: Report) -> None:
         for m in AUTH_SCHEME.finditer(raw):
             if opaque(m.group(2), 16, loose=True):
                 rep.fail("secrets", i, f"credential after `{m.group(1)}`; {fix}")
+        for m in PASS_WORD.finditer(raw):
+            if opaque(m.group(1), 12, loose=True) and not SECRET_REF.fullmatch(m.group(1)):
+                rep.fail("secrets", i, f"password after `{m.group(0).split()[0]}`; {fix}")
+        pairs = []
+        if raw.lstrip().startswith("|"):  # a table row: a cell that names a credential, then a one-word value
+            cells = [c.strip().strip("`*\"' ") for c in CELL_SPLIT.split(raw.strip().strip("|"))]
+            pairs = [(k, ":", False, v, True) for k, v in zip(cells, cells[1:])
+                     if CRED_KEY.fullmatch(k) and re.fullmatch(r"\S+", v)]
         for m in SECRET_ASSIGN.finditer(raw):
-            key, sep = m.group(1), m.group(2)
             quoted = m.group(3) is not None or m.group(4) is not None
-            value = next(g for g in m.group(3, 4, 5) if g is not None)
-            if NOT_SECRET.fullmatch(value) or (not quoted and SECRET_REF.match(value)):
+            pairs.append((m.group(1), m.group(2), quoted, next(g for g in m.group(3, 4, 5) if g is not None), False))
+        for key, sep, quoted, value, cell in pairs:
+            if NOT_SECRET.fullmatch(value) or (SECRET_REF.fullmatch(value) if quoted else SECRET_REF.match(value)):
                 continue
-            if (key.isupper() and sep == "=") or (CRED_KEY.fullmatch(key) and opaque(value, 12)):
+            # a bare *_KEY may name a sort or cache key: only an opaque value with no path or dot fails
+            soft = key.endswith("_KEY") and not re.fullmatch(CRED_NAME, key, re.IGNORECASE)
+            if (opaque(value, 12) and not re.search(r"[/.:]", value)) if soft else (
+                    (key.isupper() and sep == "=") or (CRED_KEY.fullmatch(key.lstrip("_")) and opaque(value, 12))):
                 rep.fail("secrets", i, f"`{key}` is given a literal value; {fix}")
-            elif quoted or sep == "=" or key.isupper():
+            elif not cell and (quoted or sep == "=" or key.isupper()):
                 rep.review("secrets", i, f"`{key}` is given a literal value; a real credential ({fix}) "
                            "or an example value?")
 
@@ -789,18 +831,24 @@ def wave_numbers(cell: str) -> list[int]:
 
 
 def command_scope(name: str, tail: str, known: set[int]) -> set[int] | None:
-    """Phases a Start here command runs: the '(phases <list>)' after it (past a spec path);
-    None, meaning every phase in §7, if there is none or the command is spec-to-test-development."""
-    pos = 0
-    while (skip := SCOPE_SKIP.match(tail, pos)) and skip.end() > pos:
-        pos = skip.end()
-    m = COMMAND_SCOPE.match(tail, pos)
-    if name == "spec-to-test-development" or not m:
+    """Phases a Start here command runs: the '(phases <list>)' after it (past a spec path), or for a
+    parallel step every one after it; None, meaning every phase in §7, if there is none or the
+    command is spec-to-test-development."""
+    if name in PARALLEL:
+        lists = [m.group(1) for m in PAREN_SCOPE.finditer(tail)]
+    else:
+        pos = 0
+        while (skip := SCOPE_SKIP.match(tail, pos)) and skip.end() > pos:
+            pos = skip.end()
+        m = COMMAND_SCOPE.match(tail, pos)
+        lists = [m.group(1) or m.group(2)] if m and name != "spec-to-test-development" else []
+    if not lists:
         return None
-    nums = re.sub(r"\bN\b", str(max(known, default=0)), m.group(1) or m.group(2), flags=re.IGNORECASE)
     out: set[int] = set()
-    for a, b in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", nums):
-        out |= set(range(int(a), int(b or a) + 1))
+    for nums in lists:
+        nums = re.sub(r"\bN\b", str(max(known, default=0)), nums, flags=re.IGNORECASE)
+        for a, b in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", nums):
+            out |= set(range(int(a), int(b or a) + 1))
     return out
 
 
@@ -815,15 +863,21 @@ def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], 
         l = body[k]
         if l.startswith("### "):
             break
-        cmds = list(COMMAND.finditer(l))
+        spans = [m.span() for m in CODE_SPAN.finditer(l)]
+        cmds = [c for c in COMMAND.finditer(l) if c.group(0)[0] in "/`" or any(a < c.start() < b for a, b in spans)
+                or BARE_RUN.search(l, 0, c.start()) or BARE_TAIL.match(l, c.end())]
+        names = [c.group(1) or c.group(2) for c in cmds]
         for j, c in enumerate(cmds):
             tail = l[c.end(): cmds[j + 1].start() if j + 1 < len(cmds) else len(l)]
-            scope = command_scope(c.group(1), tail, known)
+            if {names[j], (names + [""])[j + 1]} <= PARALLEL and ";" not in tail \
+                    and re.search(r"\bor\b", tail) and not PAREN_SCOPE.search(tail):
+                continue  # '`Agent` ..., or `remote-session-orchestration`': one step, scoped after the second
+            scope = command_scope(names[j], tail, known)
             whole, scope = scope is None, known if scope is None else scope
             line = start + k + 1
             for n in sorted(scope & gated):
                 rep.fail("build-plan", line, f"Start here runs Phase {n}, which is gated on a waived question"
-                         + (f" ({c.group(1)} without '(phases <list>)' runs every phase)" if whole else "")
+                         + (f" ({names[j]} without '(phases <list>)' runs every phase)" if whole else "")
                          + f"; {fix}, buildable phases only")
             for n in sorted(scope - gated):
                 for d in sorted(edges.get(n, set()) - scope - built - gated):
@@ -842,10 +896,9 @@ def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], 
         rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}, which requires Phase "
                  f"{min(needs[n])} deployed; give the step that resumes once it is live its own command "
                  f"with '(phases <list> from §7)', not 'the rest'")
-    if built:
-        for n in sorted(known - gated - set(needs) - built):
-            rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}; together the "
-                     f"commands' '(phases <list> from §7)' lists name every buildable phase")
+    for n in sorted(known - gated - set(needs) - built):
+        rep.fail("build-plan", start + sh + 1, f"no Start here command runs Phase {n}; together the "
+                 f"commands' '(phases <list> from §7)' lists name every buildable phase")
 
 
 def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> None:

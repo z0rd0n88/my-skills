@@ -427,6 +427,186 @@ class Breaks(unittest.TestCase):
         rep = run(gate_phase_2(GOOD))
         self.assertFalse(rep.failed, rep.render())
 
+    # --- parallel Start here steps and prose mentions (U1) ---
+    AGENT = "one worktree per phase (`Agent` with `isolation: \"worktree\"`)"
+    DEPLOY_3 = "; once Phase 1 is live in production, `/baton-runner (phases 3 from §7)`."
+
+    def parallel_then_deployed(self):
+        """Wave 1 runs Phases 1 and 2 in parallel; Phase 3 builds on 2 and requires Phase 1 deployed."""
+        return (self.three_phases("none", depends="Phase 2.", extra="- Requires deployed: Phase 1\n",
+                                  waves="| 2 | 3 | one session | after deploy |\n")
+                .replace("Consumes: `SyncClient.put`", "Consumes: none")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n")
+                .replace("| 1 | 1 | one session | contract phase |\n", "| 1 | 1, 2 | parallel | disjoint files |\n"))
+
+    def test_taught_parallel_start_here_passes(self):
+        text = self.parallel_then_deployed()
+        for cmd in (self.AGENT + " for `(phases 1, 2 from §7)`, merged in wave order" + self.DEPLOY_3,
+                    "one worktree per phase (`Agent` with `isolation: \"worktree\"`, or separate sessions via "
+                    "`remote-session-orchestration`) for `(phases 1, 2 from §7)`, merged in wave order" + self.DEPLOY_3,
+                    "separate sessions via `remote-session-orchestration` (phases 1, 2 from §7)" + self.DEPLOY_3,
+                    "`Agent` (phases 1 from §7) and `Agent` (phases 2 from §7) in parallel" + self.DEPLOY_3,
+                    self.AGENT + " for `(phases 1, 2 from §7)`.\n3. Once Phase 1 is live in production, "
+                    "`/baton-runner (phases 3 from §7)`.\n4. Checkpoint after wave 1: AC-1.1 passes."):
+            with self.subTest(cmd=cmd):
+                rep = run(text.replace("`/baton-runner` over §7.", cmd))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_parallel_step_bypasses_fail(self):
+        text = self.parallel_then_deployed()
+        for cmd in (self.AGENT + ", merged in wave order" + self.DEPLOY_3,
+                    "**`Agent`** worktrees for phases 1, 2" + self.DEPLOY_3,
+                    "`Agent` (phases 1, 2) in parallel" + self.DEPLOY_3,
+                    "`Agent` (phases 1, 2 from §7), then (phases 3 from §7)" + self.DEPLOY_3,
+                    "`/my-skills:remote-session-orchestration` (phases 1-3 from §7)" + self.DEPLOY_3):
+            with self.subTest(cmd=cmd):
+                self.assertFails(text.replace("`/baton-runner` over §7.", cmd), "build-plan", "in one command")
+
+    def test_parallel_step_running_gated_phase_fails(self):
+        for cmd in (self.AGENT + ".", "`Agent` (phases 1, 2 from §7).", "`Agent(isolation=\"worktree\")` per phase.",
+                    "`Agent` (phases 1 from §7), or `remote-session-orchestration` (phases 2 from §7).",
+                    "`Agent` with `isolation: \"worktree\"`, or `remote-session-orchestration` (phases 1, 2 from §7).",
+                    "`Agent` per phase; or later `remote-session-orchestration` (phases 1 from §7).",
+                    "`/remote-session-orchestration` over §7."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(gate_phase_2(GOOD).replace(PARTIAL_START, cmd + " Phase 2 is gated on Q-1."),
+                                 "build-plan", "Phase 2, which is gated")
+
+    def test_start_here_without_a_command_fails(self):
+        for cmd in ("Build it.", "one worktree per phase with the Agent tool (phases 1 from §7).",
+                    "run the baton runner over every phase."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(gate_phase_2(GOOD).replace(PARTIAL_START, cmd + " Phase 2 is gated on Q-1."),
+                                 "build-plan", "no Start here command runs Phase 1")
+                self.assertFails(GOOD.replace("`/baton-runner` over §7.", cmd), "build-plan",
+                                 "no Start here command runs Phase 2")
+
+    def test_prose_mention_is_not_a_command(self):
+        gated = gate_phase_2(GOOD)
+        for text in (gated.replace(PARTIAL_START, PARTIAL_START + " baton-runner picks it up once Q-1 closes."),
+                     gated.replace(PARTIAL_START, PARTIAL_START + "\n3. Once Q-1 is answered, rerun baton-runner for it."),
+                     gated.replace(PARTIAL_START, PARTIAL_START + "\n3. Checkpoint after wave 1: AC-1.1 passes in "
+                                   "baton-runner's per-phase review; see `skills/remote-session-orchestration/SKILL.md`, "
+                                   "`AgentRunner` and `/baton-runner-v2`."),
+                     GOOD.replace("- Depends on: Phase 1\n", self.REQUIRES_2).replace(
+                         "`/baton-runner` over §7.", self.STOP_1 + "`/baton-runner` (phases 2 from §7).\n"
+                         "3. Checkpoint after wave 1: AC-1.1 passes in baton-runner's per-phase review.")):
+            with self.subTest(text=text[-200:]):
+                rep = run(text)
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_prose_exemption_cannot_hide_a_command(self):
+        for cmd in ("then baton-runner over §7.", "Run baton-runner.", "**baton-runner** (phases 1, 2 from §7).",
+                    "baton-runner docs/specs/sync.md.", "run `baton-runner`'s full pass.",
+                    "big-next-job with this spec as the brief."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(gate_phase_2(GOOD).replace(PARTIAL_START, cmd + " Phase 2 is gated on Q-1."),
+                                 "build-plan", "Phase 2, which is gated")
+
+    def test_every_taught_start_here_form_passes(self):
+        gated = gate_phase_2(GOOD)
+        for text in (GOOD.replace("`/baton-runner` over §7.", "/baton-runner  (phases 1-N from §7)"),
+                     GOOD.replace("`/baton-runner` over §7.", "`/spec-to-test-development docs/specs/sync.md`"),
+                     GOOD.replace("`/baton-runner` over §7.", self.AGENT + ", merged in wave order."),
+                     GOOD.replace("`/baton-runner` over §7.", "separate sessions via `remote-session-orchestration`."),
+                     GOOD.replace("`/baton-runner` over §7.", "`big-next-job` with this spec as the brief."),
+                     gated.replace(PARTIAL_START, "`big-next-job` with this spec as the brief, scoped as "
+                                   "`(phases 1 from §7)`; Phase 2 is gated on Q-1."),
+                     gated.replace(PARTIAL_START, "`/big-next-job docs/specs/sync.md (phases 1 from §7)`; "
+                                   "Phase 2 is gated on Q-1."),
+                     gated.replace(PARTIAL_START, self.AGENT + " for `(phases 1 from §7)`; Phase 2 is gated on Q-1."),
+                     gated.replace(PARTIAL_START, "/baton-runner  (phases 1 from §7). Phase 2: gated on Q-1.")):
+            with self.subTest(text=text[-160:]):
+                rep = run(text)
+                self.assertFalse(rep.failed, rep.render())
+
+    # --- declaration words before a Produces or Consumes name (U2) ---
+    def test_declaration_word_before_produced_name_still_links(self):
+        for produces, consumes in (("`class Index` with `put(note: Note) -> None`", "`Index`"),
+                                   ("`def put(note: Note) -> None`", "`put`"),
+                                   ("`async def put(note: Note) -> None`", "`put`"),
+                                   ("`export function put(note: Note): void`", "`put`"),
+                                   ("`pub fn put(note: &Note)`", "`put`"),
+                                   ("`export default class Index`", "`Index`"),
+                                   ("`func (i *Index) Put(n Note) error`", "`Put`"),
+                                   ("`Index.put(note: Note) -> None`", "`def put(note: Note) -> None`")):
+            with self.subTest(produces=produces, consumes=consumes):
+                text = self.three_phases(consumes).replace("`Index.put(note: Note) -> None`", produces)
+                self.assertFails(text, "build-plan", "Phase 3 builds on Phase 2")
+
+    def test_declaration_word_cannot_hide_a_gated_producer(self):
+        base = (GOOD.replace("## 10. Open Questions\nNone.\n", WAIVED_Q1)
+                .replace("- Depends on: none\n", "- Depends on: none\n- Gated on: Q-1\n")
+                .replace("  - AC-1.", "  - [gated: Q-1] AC-1.")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n")
+                .replace("| 1 | 1 | one session | contract phase |\n", "")
+                .replace("| 1 | addyosmani-api-and-interface-design | dw-review | contract |\n", ""))
+        for produces, consumes in (("`class SyncClient` with `put(key: str, body: bytes) -> ETag`",
+                                    "`SyncClient` from `src/sync/client.py`"),
+                                   ("`def put(key: str, body: bytes) -> ETag`", "`put`"),
+                                   ("`export class SyncClient`", "`SyncClient.put`"),
+                                   ("`pub(crate) struct SyncClient`", "`from src.sync.client import SyncClient`")):
+            with self.subTest(produces=produces):
+                text = (base.replace("Produces: `SyncClient.put(key: str, body: bytes) -> ETag`", "Produces: " + produces)
+                        .replace("Consumes: `SyncClient.put`", "Consumes: " + consumes))
+                self.assertFails(text, "gating", "Phase 2 builds on a phase gated on Q-1")
+
+    def test_name_starting_with_a_declaration_word_is_kept(self):
+        for name in ("classify", "define_put", "typed_put", "export_notes", "function_map", "constant_put", "deftly"):
+            with self.subTest(name=name):
+                text = self.three_phases(f"`from src.sync.index import {name}`").replace(
+                    "`Index.put(note: Note) -> None`", f"`{name}(note: Note) -> None`")
+                self.assertFails(text, "build-plan", "Phase 3 builds on Phase 2")
+        rep = run(self.three_phases().replace("`Index.put(note: Note) -> None`",
+                                              "`class Index` with `Index.put(note: Note) -> None`"))
+        self.assertFalse(rep.failed, rep.render())
+
+    # --- more secret shapes, and secret-manager references (U3) ---
+    def test_more_secret_shapes_fail(self):
+        for extra in ("`redis://:" + "Xk9pQ2mZ7vL4@cache.internal:6379/0`",
+                      "`Authorization: Token " + "9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b`",
+                      "`export OPENAI_KEY=" + "abcd1234efgh5678ijkl`",
+                      "`machine api.example.com login app password " + "Zq8vX1nM4kP7tR2w`",
+                      "`//registry.npmjs.org/:_authToken=npm_" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789`",
+                      "`AccountName=notes;AccountKey=" + "q8Zt1kV0bWmP3xYc7nR2sLhJ4dEeF9gA6uTiO5pQ+wB=`",
+                      "alerts: https://hooks.slack.com/services/" + "T0A1B2C3D/B4E5F6G7H/AbCdEfGhIjKlMnOpQrStUvWx",
+                      "mail key: SG." + "aBcDeFgHiJkLmNoPqRsTuV.wXyZaBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJkLm",
+                      "\n| Name | Value |\n|---|---|\n| `DATABASE_PASSWORD` | `9f8e7d6c" + "5b4a39281706aa` |"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_more_secret_shape_bypasses_fail(self):
+        for extra in ("`amqp://:" + "Pq7rS2tU9vW4xY1z@mq:5672`", "authorization: token " + "9944b09199c62bcf9418ad84",
+                      "`-H 'Authorization:Token " + "9944b09199c62bcf9418ad84'`", "`DB_PASS=hunter2`",
+                      "`STRIPE_PWD: " + "abcd1234efgh5678`", "`OPENAI_KEY: \"" + "abcd1234efgh5678ijkl\"`",
+                      "\n| Name | Value | Env |\n|---|---|---|\n| API_TOKEN | 9f8e7d6c" + "5b4a39281706aa | prod |",
+                      "\n| Secret | Value |\n|---|---|\n| **db_password** | 9f8e7d6c" + "5b4a39281706aa |",
+                      "`_authToken=1b4e28ba-" + "2fa1-11d2-883f-0016d3cca427`", "  password Zq8vX1nM" + "4kP7tR2w",
+                      "`Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=" + "q8Zt1kV0bWmP3xYc7nR2sLhJ4dE=`",
+                      "`API_TOKEN=\"$API_TOKEN " + "abcd1234efgh5678\"`", "`DB_PASSWORD=${DB_PASSWORD:-hunter2realpass99}`",
+                      "`DB_PASSWORD=$(echo " + "abcd1234efgh5678)`", "`API_KEY=vault:" + "abcd1234efgh5678ijkl`",
+                      "`secret: projects/abc/secrets/x/versions/4" + "hunter2abc99`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_secret_references_and_near_misses_pass(self):
+        for extra in ("`API_TOKEN=\"$API_TOKEN\" ./sync`", "`POSTGRES_PASSWORD=\"${POSTGRES_PASSWORD}\" docker compose up`",
+                      "`POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set it}`",
+                      "`DB_PASSWORD=$(aws secretsmanager get-secret-value --secret-id prod/db)`",
+                      "`API_KEY=vault:secret/data/sync#api_key`",
+                      "`secret: arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/sync-AbCdEf`",
+                      "`api_key: projects/123456/secrets/sync-key/versions/4`", "`redis://:${REDIS_PASSWORD}@cache:6379/0`",
+                      "`redis://cache.internal:6379/0`", "`Authorization: Token [redacted]`", "`AccountKey=[redacted]`",
+                      "`password $NETRC_PASSWORD`", "`SORT_KEY=updated_at`", "`S3_KEY=notes/2026/12/index.json`",
+                      "`CACHE_KEY=notes:v2:2026`", "Token rotation runs every 90 days.",
+                      "password reset links expire after 24 hours", "`npm_config_cache=/tmp/npm-cache-2026`",
+                      "hooks.slack.com/services/T.../B.../...", "SG.example.com is the mail relay",
+                      "\n| Field | Type | Notes |\n|---|---|---|\n| token | string | opaque, 32 bytes |\n"
+                      "| password | bcrypt | cost 12 |"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse(rep.failed, rep.render())
+
     def test_consumer_in_producer_wave_fails(self):
         self.assertFails(GOOD.replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"),
                          "build-plan", "Phase 2 builds on Phase 1")
