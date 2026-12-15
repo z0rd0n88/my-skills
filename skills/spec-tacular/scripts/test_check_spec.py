@@ -1414,6 +1414,122 @@ class RoundFive(unittest.TestCase):
                                  run(self.with_line(extra)).render())
 
 
+class RoundSix(unittest.TestCase):
+    """Round-6 HIGH findings, mostly near-forms of the round-5 fixes: each test failed before its fix."""
+
+    OUTLINE = "- Outline: sync local notes to S3."
+    PHASE_3 = Breaks.PHASE_3
+    three_phases = Breaks.three_phases
+    DIFF_IN_5 = ("- Interfaces & contracts: `diff(old: Manifest, new: Manifest) -> list[str]`\n\n"
+                 "## 6. Decision Records")
+
+    def assertFails(self, text, check, needle=""):
+        rep = run(text)
+        hits = [i for i in kinds(rep, check) if i[0] == "FAIL" and needle in i[3]]
+        self.assertTrue(hits, f"expected FAIL {check} {needle!r}\n{rep.render()}")
+
+    def with_line(self, extra):
+        return GOOD.replace(self.OUTLINE, f"{self.OUTLINE}\n- {extra}")
+
+    def consumes_1(self, consumes):
+        """GOOD with `diff` named in §5 and Phase 1 consuming `consumes`."""
+        return (GOOD.replace("## 6. Decision Records", self.DIFF_IN_5)
+                .replace("| L-1 | Assumption | Notes live in `notes/` |", "| L-1 | Assumption | `load_notes` reads `notes/` |")
+                .replace("  - Consumes: none\n", f"  - Consumes: {consumes}\n", 1))
+
+    # the path:line escape covers only the name it is cited for
+    def test_cite_covers_only_its_own_name(self):
+        self.assertFails(self.consumes_1("`load_notes` from `src/store.py:12`, `diff` from `src/sync/index.py`"),
+                         "interfaces", "Phase 1 consumes `diff`, which only a later phase")
+
+    def test_cite_of_a_file_the_spec_creates_fails(self):
+        self.assertFails(self.consumes_1("`diff` from `src/sync/client.py:1`"), "interfaces", "Create")
+
+    def test_cite_on_a_wrapped_line_counts(self):
+        rep = run(self.consumes_1("`diff`\n    from `src/sync/index.py:40`"))
+        self.assertFalse(kinds(rep, "interfaces"), rep.render())
+
+    # an earlier class does not stand in for a method only a later phase adds
+    def test_earlier_class_does_not_cover_later_method(self):
+        text = (self.three_phases(consumes="`SyncClient`")
+                .replace("## 6. Decision Records", "- Interfaces & contracts: `SyncClient.delete(key: str) -> None`\n\n"
+                         "## 6. Decision Records")
+                .replace("`SyncClient.put(key: str, body: bytes) -> ETag`",
+                         "`class SyncClient` with `put(key: str, body: bytes) -> ETag`")
+                .replace("  - Produces: none\n", "  - Produces: `SyncClient.delete(key: str) -> None`\n")
+                .replace("Consumes: `SyncClient.put`", "Consumes: `SyncClient.delete`", 1))
+        self.assertFails(text, "interfaces", "Phase 2 consumes `SyncClient.delete`, which only a later phase")
+
+    def test_later_member_does_not_make_the_class_later(self):
+        text = (GOOD.replace("| L-1 | Assumption | Notes live in `notes/` |",
+                             "| L-1 | Assumption | `NoteStore` reads `notes/` |")
+                .replace("  - Consumes: none\n", "  - Consumes: `NoteStore` from `src/store.py`\n", 1)
+                .replace("  - Produces: `diff(old: Manifest, new: Manifest) -> list[str]`",
+                         "  - Produces: `NoteStore.mark_synced(key: str) -> None`"))
+        rep = run(text)
+        self.assertFalse(kinds(rep, "interfaces"), rep.render())
+
+    # a Produces written `path::name` registers the name
+    def test_produces_path_node_form_registers_name(self):
+        text = self.consumes_1("`diff`").replace(
+            "  - Produces: `diff(old: Manifest", "  - Produces: `src/sync/index.py::diff(old: Manifest")
+        self.assertFails(text, "interfaces", "Phase 1 consumes `diff`, which only a later phase")
+
+    # an open question outside Open Questions, in any list or table form
+    def test_question_forms_outside_open_questions_fail(self):
+        for item in ("- **Q-2:** Which AWS region? — blocks: Phase 1", "1. Q-2: Which AWS region? — blocks: Phase 1",
+                     "- Q-2 — Which AWS region? blocks: Phase 1",
+                     "| Q-2 | Which AWS region? | Phase 1 |"):
+            with self.subTest(item=item):
+                text = GOOD.replace("## 9. Testing & Validation", f"## 8. Risks\n{item}\n\n## 9. Testing & Validation")
+                self.assertFails(text, "open-questions", "Q-2")
+
+    # a 'blocks:' range in words covers every phase in it
+    def test_blocks_range_in_words(self):
+        for blocks in ("Phases 0 through 2", "Phases 0 to 2", "Phases 0—2", "Phases 0 thru 2"):
+            with self.subTest(blocks=blocks):
+                text = gate_phase_2(GOOD).replace("blocks: Phase 2", f"blocks: {blocks}")
+                self.assertFails(text, "waiver", "Q-1 blocks Phase 1")
+
+    def test_blocks_open_ended_fails(self):
+        for blocks in ("Phase 2 onward", "Phase 2 and later", "Phase 2 onwards"):
+            with self.subTest(blocks=blocks):
+                text = gate_phase_2(GOOD).replace("blocks: Phase 2", f"blocks: {blocks}")
+                self.assertFails(text, "waiver", "open-ended")
+
+    # credential names glued or in camelCase
+    def test_glued_and_camel_case_secret_names_fail(self):
+        for extra in ("`clientSecret: \"aB3dE5fG7hJ9kL1mN3pQ\"`", "`accessToken: \"ya29x1a0AfB2Cd3Ef4Gh5Ij6\"`",
+                      "`botToken = \"9f8e7d6c5b4a39281706f5e4d3c2b1aA\"`", "`{\"clientSecret\": \"GOCSPX-1a2B3c4D5e6F7g8H9i0J\"}`",
+                      "`secretAccessKey: \"q9Zr2Lk7Vb3Xn8Tf1Hs6Pw4Jd0Gc5Ym\"`", "`CLIENTSECRET=Zq8vX1nM4kP7tR2w9`",
+                      "`GITHUBTOKEN=Zq8vX1nM4kP7tR2w9`", "`webhookSecret: \"Zq8vX1nM4kP7tR2w9\"`",
+                      "`https://discord.com/api/v10/webhooks/1187654321098765432/" + "kX9vQ2mZ7vL4pR8tY1wE3uI6oA5sD0fG`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_tokens_that_are_not_credentials_pass(self):
+        for extra in ("`pageToken: \"CgAQ9f8e7d6c5bA1\"`", "`nextToken: CgAQ9f8e7d6c5bA1`",
+                      "`{\"idempotency_token\": \"3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f\"}`",
+                      "`fencing_token: lock-0007-Epoch-0042`", "`client_token: req-2026-12-15-0001A`",
+                      "`idempotencyToken: \"3f2a9c1e7b4dAe8a\"`", "`maxTokens: 4096`", "`secretName: sync-key`",
+                      "`isSecret: true`"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse([i for i in kinds(rep, "secrets") if i[0] == "FAIL"], rep.render())
+
+    # smaller near-forms
+    def test_phase_heading_at_other_levels_outside_plan_fails(self):
+        for head in ("## Phase 3 — Export", "#### Phase 3 — Export"):
+            with self.subTest(head=head):
+                text = GOOD.replace("## 9. Testing & Validation",
+                                    f"{head}\n- Outcome: more.\n\n## 9. Testing & Validation")
+                self.assertFails(text, "phase-shape", "Phase 3")
+
+    def test_start_here_heading_any_case(self):
+        rep = run(GOOD.replace("### Start here", "### Start Here"))
+        self.assertFalse(rep.failed, rep.render())
+
+
 class ChangeSpec(unittest.TestCase):
     def test_root_cause_must_reach_a_criterion(self):
         text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n"

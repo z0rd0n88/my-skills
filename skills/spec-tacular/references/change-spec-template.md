@@ -179,7 +179,9 @@ orchestrator will spawn:
 - Interfaces:
   - Consumes: <each exact signature this phase relies on from earlier phases,
     in backticks, with the backticked path it is imported from
-    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none">
+    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none";
+    for code as it is today that a later phase reworks, the path carries the line:
+    `NoteStore` from `src/store.py:12`>
   - Produces: <exact names, parameter and return types later phases will call —
     plus error modes, invariants, and ordering constraints callers must honor, or "none">
   - Unchanged: <the §2 contracts this phase must not break>

@@ -385,8 +385,8 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 - Every dependency carries a version you verified.
 - *(script)* **Open Questions is empty** — see "Unanswered questions block the
   handoff" above.
-- *(script)* One Implementation Plan, Open Questions and Build Plan section each, holding every
-  `### Phase <n>` (each number once), `- Q-<n>:`, Waves, Routing and Start here; nothing else is read.
+- *(script)* One Implementation Plan, one Open Questions and at most one Build Plan section, holding
+  every `### Phase <n>` (each number once), Q-<n> item, Waves, Routing and Start here; nothing else is read.
 
 ### Phase 4b — Adversarial read
 

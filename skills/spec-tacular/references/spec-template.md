@@ -176,7 +176,9 @@ orchestrator will spawn**, so give every one of them this shape:
 - Interfaces:
   - Consumes: <each exact signature this phase relies on from earlier phases,
     in backticks, with the backticked path it is imported from
-    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none">
+    (`SyncClient.put(key: str, body: bytes) -> ETag` from `src/sync/client.py`), or "none";
+    for code as it is today that a later phase reworks, the path carries the line:
+    `NoteStore` from `src/store.py:12`>
   - Produces: <exact function/class names, parameter and return types that
     later phases will call — plus error modes, invariants, and ordering
     constraints callers must honor, or "none">

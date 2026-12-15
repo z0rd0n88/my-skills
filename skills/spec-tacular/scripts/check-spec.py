@@ -25,7 +25,7 @@ from pathlib import Path
 
 H2 = re.compile(r"^##\s+(?:(\d+)\.\s+)?(.+?)\s*$")
 PHASE = re.compile(r"^###\s+Phase\s+(\d+)(?![\w.])")
-NEAR_PHASE = re.compile(r"^###\s+phase\s*\d", re.IGNORECASE)
+NEAR_PHASE = re.compile(r"^#{1,6}\s+phase\s*\d", re.IGNORECASE)
 DR_HEAD = re.compile(r"^###\s+DR-(\d+)\b")
 D_HEAD = re.compile(r"^###\s+D(\d+)\b")
 AC_DEF = re.compile(r"^\s*[-*]\s+((?:\[[^\]]*\]\s*)*)[*`]*AC-(\d+)\.(\d+)[*`]*\s*:")
@@ -43,6 +43,8 @@ LIST_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
 BASE_COMMIT = re.compile(r"^\s*(?:[-*+]\s+)?[*_]*base commit[*_]*\s*(?:[:—–]|-\s)\s*[*_]*\s*`?[0-9a-f]{7,40}\b",
                          re.IGNORECASE)
 Q_DEF = re.compile(r"^\s*[-*]\s+(Q-\d+)\s*:")
+# a question in any list or table form, for finding one outside Open Questions
+Q_ANY = re.compile(r"^\s*(?:[-*+]|\d+[.)]|\|)\s*[*_`]*(Q-\d+)\b")
 L_ROW = re.compile(r"^\s*\|\s*[*_`]*(L-\d+)[*_`]*\s*\|")
 L_ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+[*_`]*L-\d+\b")
 L_CELL = re.compile(r"[*_`]*L-\d+[*_`]*")
@@ -70,10 +72,11 @@ SECRET_SHAPES = [
     ("Slack webhook", re.compile(r"\bhooks\.slack\.com/services/T\w+/B\w+/\w{16,}")),
     ("SendGrid key", re.compile(r"\bSG\.[\w-]{16,}\.[\w-]{16,}")),
     ("Telegram bot token", re.compile(r"(?<![\w])(?:bot)?\d{8,10}:AA[\w-]{30,}")),
-    ("Discord webhook", re.compile(r"\bdiscord(?:app)?\.com/api/webhooks/\d+/[\w-]{20,}")),
+    ("Discord webhook", re.compile(r"\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[\w-]{20,}")),
     ("Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
 ]
-CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[A-Za-z0-9]*(?:password|passwd|secretkey|apikey)|secret|secret_key"
+CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[A-Za-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
+             r"|(?!(?:[A-Za-z0-9]+[_-])*[A-Za-z0-9]*(?:page|cursor|next|prev|continuation|pagination|resume|sync|idempotency|fencing|lock|lease|request|client|csrf|xsrf|max|min)[_-]?token\b)[A-Za-z0-9]+token|secret_key"
              r"|api[_-]?key|token|access_key|private_key|credentials?)")
 # an upper-case name ending _KEY, _PASS or _PWD (`OPENAI_KEY`); a bare _KEY may also be a sort or cache key
 # a bold key or separator (`**password:**`) reads as a plain one
@@ -93,11 +96,12 @@ URL_QUERY_CRED = re.compile(
     r"|api[_-]?key|password|passwd|pwd|client_secret|secret)=([A-Za-z0-9%+/=_.~-]{12,})", re.IGNORECASE)
 AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic|authorization\s*:\s*token)|Token)\s+([A-Za-z0-9._~+/-]{16,}=*)")
 # a key that names a credential, not a page or cursor token; its opaque value fails whatever the case
-CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[a-z0-9]*(?:password|passwd|secretkey|apikey)|secret|secret_key"
+CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[a-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
+                      r"|(?!(?:[a-z0-9]+[_-])*[a-z0-9]*(?:page|cursor|next|prev|continuation|pagination|resume|sync|idempotency|fencing|lock|lease|request|client|csrf|xsrf|max|min)[_-]?token$)[a-z0-9]+token|secret_key"
                       r"|api[_-]?key|access_key|private_key|credentials?)"
                       r"|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-]?)?token"
                       # any other `<service>_token`, but not a page or cursor token
-                      r"|(?!(?:[a-z0-9]+[_-])*(?:page|cursor|next|prev|continuation|pagination|resume|sync)[_-]token)"
+                      r"|(?!(?:[a-z0-9]+[_-])*(?:page|cursor|next|prev|continuation|pagination|resume|sync|idempotency|fencing|lock|lease|request|client|csrf|xsrf|max|min)[_-]token$)"
                       r"(?:[a-z0-9]+[_-])+token"
                       rf"|{ENV_KEY}", re.IGNORECASE)
 # values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
@@ -478,34 +482,53 @@ def consumed_names(span: str) -> list[str]:
     return [name]
 
 
+CITE = re.compile(r"^(\S+?\.\w+):\d+(?:[-–,]\d+)*$")
+
+
 def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
     produced = preamble
     made = produced_names(phases)
+    created = {path.split(":")[0] for q in phases for kind, path in q.files if kind == "Create"}
     for p in sorted(phases, key=lambda x: x.n):
-        # a Consumes line that cites `path:line` uses the code as it is at the Base commit
-        cited = {line for line, span in p.consumes if re.search(r"\.\w+:\d+", span)}
-        for line, span in p.consumes:
+        for k, (line, span) in enumerate(p.consumes):
+            # a name followed by its own `path:line` uses that code as it is at the Base commit
+            nxt = p.consumes[k + 1][1] if k + 1 < len(p.consumes) else ""
+            cite = CITE.match(nxt.strip())
             for name in consumed_names(span):
                 if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", produced):
                     rep.fail("interfaces", line,
                              f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
                     continue
-                if line in cited:
+                if cite and cite.group(1) in created:
+                    rep.fail("interfaces", line, f"Phase {p.n} cites `{nxt.strip()}` for `{name}`, but the spec "
+                             "Creates that file, so no such line exists at the Base commit")
                     continue
-                later = sorted(n for n, names in made.items() if n > p.n and name_hits(name, names))
-                if later and not any(name_hits(name, names) for n, names in made.items() if n < p.n):
+                if cite:
+                    continue
+                exact = {n for n, names in made.items() if n > p.n and name in names}
+                later = sorted(n for n, names in made.items() if n > p.n
+                               and any(m == name or name.startswith(m + ".") for m in names))
+                # an earlier class stands in for a member only when no later phase adds that exact member
+                earlier = any((name in names or any(m.startswith(name + ".") for m in names)) if exact
+                              else name_hits(name, names) for n, names in made.items() if n < p.n)
+                if later and not earlier:
                     rep.fail("interfaces", line, f"Phase {p.n} consumes `{name}`, which only a later phase "
-                             f"(Phase {later[0]}) Produces; reorder the phases, or name the existing symbol's "
-                             "own path:line if the phase uses the code as it is today")
+                             f"(Phase {later[0]}) Produces; reorder the phases, or follow the name with "
+                             "today's `path:line` if the phase uses the code as it is at the Base commit")
         produced += p.produces_text
 
 
 def produced_names(phases: list[Phase]) -> dict[int, set[str]]:
-    """The names each phase's Produces spans start with."""
+    """The names each phase's Produces spans start with; a `path::name` span gives its name."""
     out: dict[int, set[str]] = {}
     for q in phases:
-        out.setdefault(q.n, set()).update(m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
-                                          for m in [lead_name(t.strip("`"))] if m)
+        for t in CODE_SPAN.findall(q.produces_text):
+            t = t.strip("`").strip()
+            node = re.match(r"\S+\.\w+::(\S.*)", t)
+            m = lead_name(node.group(1) if node else t)
+            if m:
+                out.setdefault(q.n, set()).add(m.group(0).rstrip("."))
+        out.setdefault(q.n, set())
     return out
 
 
@@ -519,16 +542,14 @@ def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
     whose Produces defines a name it Consumes, matched in full or by prefix; only
     when no earlier phase matches so, by its last dotted part, so `put` and
     `client.put` still reach `SyncClient.put` but `SyncClient.put` skips `Index.put`."""
-    made = {q.n: {m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
-                  for m in [lead_name(t.strip("`"))] if m} for q in phases}
+    made = produced_names(phases)
     edges = {p.n: set(p.depends) - {p.n} for p in phases}
     for p in phases:
         earlier = {n: names for n, names in made.items() if n < p.n}
         for _, span in p.consumes:
             for name in consumed_names(span):
                 last = name.rsplit(".", 1)[-1]
-                edges[p.n] |= {n for n, names in earlier.items() if any(
-                    m == name or m.startswith(name + ".") or name.startswith(m + ".") for m in names)} or {
+                edges[p.n] |= {n for n, names in earlier.items() if name_hits(name, names)} or {
                     n for n, names in earlier.items() if any(m.rsplit(".", 1)[-1] == last for m in names)}
     return edges
 
@@ -858,7 +879,10 @@ def check_questions(lines, oq, phases, rep: Report) -> set[str]:
         if not any(q in p.gated_on for p in phases):
             rep.fail("waiver", i + 1, f"waived {q} gates no phase (add 'Gated on: {q}')")
         b = Q_BLOCKS.search(block)
-        named = {n for seg in PHASE_LIST.findall(b.group(1) if b else "")
+        said = re.sub(r"(\d)\s*(?:—|\bthrough\b|\bthru\b|\bto\b)\s*(\d)", r"\1-\2", b.group(1) if b else "")
+        if re.search(r"\bonwards?\b|\band (?:later|beyond|after)\b|\bor later\b|\+", said):
+            rep.fail("waiver", i + 1, f"waived {q} blocks an open-ended range; name every phase it blocks")
+        named = {n for seg in PHASE_LIST.findall(said)
                  for a, z in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", seg) for n in range(int(a), int(z or a) + 1)}
         if not named:
             rep.fail("waiver", i + 1, f"waived {q} names no phase after 'blocks:'; write 'blocks: Phase <n>'")
@@ -1018,7 +1042,7 @@ def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> 
         routed = {n for _, c in routing for n in wave_numbers(c[0] if c else "")}
         for n in sorted(known - gated - routed):
             rep.fail("build-plan", start + 1, f"Phase {n} has no Routing row")
-    sh = next((k for k, l in enumerate(body) if re.match(r"^###\s+Start here", l)), None)
+    sh = next((k for k, l in enumerate(body) if re.match(r"^###\s+Start here", l, re.IGNORECASE)), None)
     if sh is None:
         rep.fail("build-plan", start + 1, "Build Plan has no Start here")
     else:
@@ -1076,7 +1100,8 @@ def check(path: Path) -> Report:
         if FENCE.match(lines[i]):
             in_fence = not in_fence
         elif not in_fence and NEAR_PHASE.match(lines[i]) and not PHASE.match(lines[i]):
-            rep.fail("phase-shape", i + 1, "write '### Phase <n> — <name>' with a whole number; "
+            rep.fail("phase-shape", i + 1, f"'{lines[i].strip()[:40]}': write '### Phase <n> — <name>' "
+                     "at level 3 with a whole number; "
                      "renumber the phases instead of lettering a split")
     change = find(secs, "root cause") is not None or find(secs, "current architecture") is not None
     phases = parse_phases(lines, *impl)
@@ -1119,11 +1144,11 @@ def check_placement(lines, secs, impl, oq, bp, rep: Report) -> None:
             continue
         if in_fence:
             continue
-        q = Q_DEF.match(raw)
+        q = Q_ANY.match(raw)
         if q and not inside(oq, i):
             rep.fail("open-questions", i + 1, f"{q.group(1)} sits outside the Open Questions section; "
                      "every question goes there, where the handoff gate reads it")
-        m = PHASE.match(raw)
+        m = re.match(r"^#{1,6}\s+Phase\s+(\d+)(?![\w.])", raw, re.IGNORECASE)
         if m and not inside(impl, i):
             rep.fail("phase-shape", i + 1, f"Phase {m.group(1)} sits outside the Implementation Plan; "
                      "every phase goes there, where the checks read it")
