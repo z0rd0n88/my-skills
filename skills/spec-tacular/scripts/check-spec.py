@@ -111,7 +111,9 @@ LABEL_ASSIGN = re.compile(
 ENV_KEY = (r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD)(?:_(?:PROD|PRODUCTION|DEV|STAGING|STG|TEST|QA|UAT|LIVE"
            r"|SANDBOX|RO|RW|OLD|NEW|PRIMARY|SECONDARY|BACKUP|ADMIN|ROOT|V\d+|\d+))*)")
 SECRET_ASSIGN = re.compile(
-    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b\**[\"'`]?\s*(=(?!=)|:|is(?=\s)|→|->|—|–)\**\s*"
+    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b\**[\"'`]?\**"
+    # a qualifier may sit before the separator: `DB_PASSWORD` (prod): ..., DB_PASSWORD for prod: ...
+    r"(?:\s*\([^()\n]{1,30}\)|\s+(?:for|in|on)\s+[\w-]+)?\s*(=(?!=)|:|is(?=\s)|→|->|—|–)\**\s*"
     r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|`([^`\n]*)`|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|\$\([^)\n]*\)"
     r"|[^\s\"'`,;)}]*)(?=[\s\"'`,;)}]|$))",
     re.IGNORECASE,
@@ -404,7 +406,7 @@ def parse_phases(lines: list[str], start: int, end: int) -> list[Phase]:
                     continue
                 span = c.group(0).strip("`")
                 # `name` from `path:line`: the cite is that name's; after a comma it stands alone
-                if CITE.match(span.strip()) and re.fullmatch(r"[\s(—–-]*(?:from|at|in|see|via)?[\s(]*", gap,
+                if CITE.match(span.strip()) and re.fullmatch(r"[ \t\n(]*(?:from|at|in|see|via)?[ \t\n(]*", gap,
                                                              re.IGNORECASE):
                     cur.joined.add(len(cur.consumes))
                 cur.consumes.append((i + 1, span))
@@ -593,10 +595,17 @@ def name_pattern(name: str) -> str:
 
 def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
     produced = preamble
-    made = produced_names(phases)
+    made = produced_names(phases, preamble)
     created = {path.split(":")[0] for q in phases for kind, path in q.files if kind == "Create"}
     for p in sorted(phases, key=lambda x: x.n):
         gone = {f.split(":")[0] for q in phases if q.n <= p.n for k, f in q.files if k == "Delete"}
+        cited = {c.group(1) for _, span in p.consumes if (c := CITE.match(span.strip()))}
+        for path in sorted(consume_paths(p) - cited):
+            later = [q.n for q in phases if q.n > p.n and any(k == "Create" and f.split(":")[0] == path
+                                                              for k, f in q.files)]
+            if later:
+                rep.fail("interfaces", p.start, f"Phase {p.n} imports from `{path}`, which only a later phase "
+                         f"(Phase {later[0]}) Creates; reorder the phases")
         for line, name, cite in consume_items(p):
             if not (re.search(name_pattern(name), produced)
                     or any(name in names for n, names in made.items() if n < p.n)):
@@ -627,9 +636,12 @@ def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
         produced += p.produces_text
 
 
-def produced_names(phases: list[Phase]) -> dict[int, set[str]]:
-    """The names each phase's Produces spans start with; a `path::name` span gives its name."""
+def produced_names(phases: list[Phase], preamble: str = "") -> dict[int, set[str]]:
+    """The names each phase's Produces spans start with; a `path::name` span gives its name. A type a
+    signature returns is that phase's too, unless §0–§6 or another phase's Produces names it."""
     out: dict[int, set[str]] = {}
+    leads = {q.n: {span_name(c.group(0).strip("`").strip()) for c in CODE_SPAN.finditer(q.produces_text)}
+             for q in phases}
     for q in phases:
         for c in CODE_SPAN.finditer(q.produces_text):
             t = c.group(0).strip("`").strip()
@@ -646,7 +658,9 @@ def produced_names(phases: list[Phase]) -> dict[int, set[str]]:
             ret = re.search(r"(?:->|\)\s*:)\s*(.+)$", t)
             if ret:
                 out.setdefault(q.n, set()).update(
-                    x for x in re.findall(r"\b[A-Z]\w*", ret.group(1)) if x not in WRAPPER_TYPES)
+                    x for x in re.findall(r"\b[A-Z]\w*", ret.group(1))
+                    if x not in WRAPPER_TYPES and not re.search(name_pattern(x), preamble)
+                    and not any(x in names for n, names in leads.items() if n != q.n))
         out.setdefault(q.n, set())
     return out
 
@@ -662,12 +676,12 @@ def name_hits(name: str, names: set[str]) -> bool:
     return any(m == name or m.startswith(name + ".") or name.startswith(m + ".") for m in names)
 
 
-def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
+def phase_edges(phases: list[Phase], preamble: str = "") -> dict[int, set[int]]:
     """Phases each phase builds on: its Depends on line, and earlier phases
     whose Produces defines a name it Consumes, matched in full or by prefix; only
     when no earlier phase matches so, by its last dotted part, so `put` and
     `client.put` still reach `SyncClient.put` but `SyncClient.put` skips `Index.put`."""
-    made = produced_names(phases)
+    made = produced_names(phases, preamble)
     edges = {p.n: set(p.depends) - {p.n} for p in phases}
     for p in phases:
         earlier = {n: names for n, names in made.items() if n < p.n}
@@ -874,7 +888,9 @@ def opaque(value: str, size: int, loose: bool = False) -> bool:
 
 def pathy(value: str) -> bool:
     """A URL, or a lower-case path or reference (`secret/data/prod/db`), not base64 that holds a `/`."""
-    return "://" in value or bool(re.search(r"[/:]", value) and not re.search(r"[A-Z+=]", value))
+    if not re.search(r"[/:]", value) or any(opaque(x, 12) for x in re.split(r"[/:@]", value)):
+        return False
+    return "://" in value or not re.search(r"[A-Z+=]", value)
 
 
 def not_cred_token(key: str) -> bool:
@@ -934,7 +950,8 @@ def check_secrets(lines: list[str], rep: Report) -> None:
             if not_cred_token(key.lstrip("_")):
                 continue
             # in prose, or after a looser name, a lower-case path or a URL is a place, not a value
-            if pathy(value) and (not strict or (quoted and sep == ":" and not review)):
+            if ((pathy(value) or re.search(r"\s", value.strip()))
+                    and (not strict or (quoted and sep == ":" and not review))):
                 continue
             if not strict:
                 if opaque(value, 12):
@@ -1205,7 +1222,7 @@ def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> 
             for cp in sorted(consume_paths(p)):
                 for q in sorted(phases, key=lambda x: x.n):
                     if (q.n != p.n and wave_of.get(q.n) == wave_of[p.n]
-                            and any(k in ("Modify", "Delete") and f.split(":")[0] == cp for k, f in q.files)):
+                            and any(k in ("Create", "Modify", "Delete") and f.split(":")[0] == cp for k, f in q.files)):
                         rep.fail("build-plan", placed[p.n], f"Phase {p.n} uses `{cp}`, which Phase {q.n} "
                                  f"changes in the same wave; put Phase {q.n} in a later wave")
             for d in sorted(p.requires):
@@ -1293,7 +1310,8 @@ def check(path: Path) -> Report:
     check_ledger(lines, find(secs, "brief"), rep)
     check_phases(phases, change, rep)
     # a name kept only as a rejected alternative (`X — rejected because ...`) defines nothing
-    check_interfaces(phases, "\n".join(l for l in lines[: impl[0]] if not REJECTED.search(l)), rep)
+    preamble = "\n".join(l for l in lines[: impl[0]] if not REJECTED.search(l))
+    check_interfaces(phases, preamble, rep)
     arch = find(secs, "architecture", "design")
     manifest = manifest_paths(lines, *arch, rep) if arch and arch != impl else []
     check_manifest(manifest + manifest_paths(lines, *impl, rep), phases, rep)
@@ -1301,7 +1319,7 @@ def check(path: Path) -> Report:
     check_decisions(lines, rep)
     check_markers(phases, rep)
     check_secrets(lines, rep)
-    edges = phase_edges(phases)
+    edges = phase_edges(phases, preamble)
     gated = check_gating(phases, edges, rep)
     oq, bp = find(secs, "open questions"), find(secs, "build plan")
     check_placement(lines, secs, impl, oq, bp, rep)

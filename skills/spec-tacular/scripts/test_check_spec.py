@@ -1818,6 +1818,59 @@ class RoundNine(unittest.TestCase):
                 self.assertFails(self.cite_3(consumes), "build-plan", "same wave")
 
 
+class RoundTen(unittest.TestCase):
+    """Round-10 HIGH findings, most in the round-9 fixes: each test failed before its fix."""
+
+    OUTLINE = RoundSix.OUTLINE
+    PHASE_3 = Breaks.PHASE_3
+    three_phases = Breaks.three_phases
+    assertFails = RoundSix.assertFails
+    with_line = RoundSix.with_line
+    no_fail = RoundSeven.no_fail
+    consumes_1 = RoundSix.consumes_1
+    DIFF_IN_5 = RoundSix.DIFF_IN_5
+
+    # a cite on its own sub-bullet is not the bullet above it
+    def test_cite_on_its_own_bullet_stands_alone(self):
+        text = self.three_phases().replace(
+            "Consumes: `SyncClient.put`\n  - Produces: none",
+            "Consumes:\n    - `Index.put`\n    - `src/sync/index.py:40` (`Index`)\n  - Produces: none")
+        self.assertFails(text, "build-plan", "builds on Phase 2")
+
+    # returning an existing type does not produce it
+    def test_returned_existing_type_is_not_produced(self):
+        text = self.consumes_1("`Manifest` from `src/sync/manifest.py`").replace(
+            "  - Produces: `diff(old: Manifest, new: Manifest) -> list[str]`",
+            "  - Produces: `diff(old: Manifest, new: Manifest) -> Manifest`")
+        self.no_fail(text, "interfaces")
+
+    # importing from a file only a later phase Creates
+    def test_import_of_a_file_a_later_phase_creates_fails(self):
+        text = (self.three_phases(waves="| 2 | 2 | one session | consumes 1 |\n| 3 | 3 | one session | export |\n")
+                .replace("| L-1 | Assumption | Notes live in `notes/` |", "| L-1 | Assumption | `Exporter` exports `notes/` |")
+                .replace("  - Consumes: `SyncClient.put`\n  - Produces: `Index.put",
+                         "  - Consumes: `SyncClient.put`, `Exporter` from `src/sync/export.py`\n  - Produces: `Index.put"))
+        self.assertFails(text, "interfaces", "Phase 3")
+
+    # a credential with a colon or slash in it, or a qualifier before its separator
+    def test_colon_and_qualified_secrets_fail(self):
+        for extra in ("Staging DB password: `svc_sync:9f8e7d6c5b4a3928`",
+                      "MAILGUN_API_KEY: `api:key-3ax6xnjp29jd6fds4gc373sgvjxteol0`",
+                      "Prod DB password: `ops/7h2k9x4m1q8z`", "`DB_PASSWORD` (prod): `Tr0ub4dor3xK9pQ7`",
+                      "**DB_PASSWORD** (prod): `Tr0ub4dor3xK9pQ7`", "DB_PASSWORD for prod: `Tr0ub4dor3xK9pQ7`",
+                      "STRIPE_SECRET_KEY (live): `Tr0ub4dor3xK9pQ7`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    # an exact value in words is a setting, not a credential
+    def test_worded_values_pass(self):
+        for extra in ("Token budget — `max 4096 output, 200000 context`", "Password hashing — `argon2id m=65536 t=3 p=4`",
+                      "**Password storage:** `argon2id, m=65536, t=3, p=4`", "Credentials cache — `30 min, max 1000 entries`",
+                      "The secret lives at `secret/data/prod2/db3`.", "`TOKEN_ENDPOINT=https://auth.example.com/token`"):
+            with self.subTest(extra=extra):
+                self.no_fail(self.with_line(extra), "secrets")
+
+
 class ChangeSpec(unittest.TestCase):
     def test_root_cause_must_reach_a_criterion(self):
         text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n"
