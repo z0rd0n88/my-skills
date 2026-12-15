@@ -40,11 +40,11 @@ NFR_LABEL = re.compile(
 NFR_LED = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\|\s*)?[*_`]*NFR-\d+\b")
 LIST_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
 # §0's Base commit line, with a 7-40 character hex SHA as its value
-BASE_COMMIT = re.compile(r"^\s*(?:[-*+]\s+)?[*_]*base commit[*_]*\s*(?:[:—–]|-\s)\s*[*_]*\s*`?[0-9a-f]{7,40}\b",
+BASE_COMMIT = re.compile(r"^\s*(?:[-*+]\s+)?[*_]*base commit(?:\s+sha)?[*_]*\s*(?:[:—–]|-\s)\s*[*_]*\s*`?[0-9a-f]{7,40}\b",
                          re.IGNORECASE)
 Q_DEF = re.compile(r"^\s*[-*]\s+(Q-\d+)\s*:")
 # a question in any list or table form, for finding one outside Open Questions
-Q_ANY = re.compile(r"^\s*(?:[-*+]|\d+[.)]|\|)\s*[*_`]*(Q-\d+)\b")
+Q_ANY = re.compile(r"^\s*(?:(?:(?:[-*+>]|\d+[.)]|\||#{1,6})\s*)+[*_`]*(Q-\d+)\b|[*_`]*(Q-\d+)[*_`]*\s*[:—–])")
 L_ROW = re.compile(r"^\s*\|\s*[*_`]*(L-\d+)[*_`]*\s*\|")
 L_ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+[*_`]*L-\d+\b")
 L_CELL = re.compile(r"[*_`]*L-\d+[*_`]*")
@@ -75,12 +75,20 @@ SECRET_SHAPES = [
     ("Discord webhook", re.compile(r"\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[\w-]{20,}")),
     ("Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
 ]
+# words a credential name may end with after the credential word: `DB_PASSWORD_PROD`, `apiKeyV2`
+CRED_SUFFIX = (r"(?:[_-]?(?:prod|production|dev|develop|staging|stage|stg|test|testing|qa|uat|live|sandbox"
+               r"|ro|rw|readonly|old|new|primary|secondary|backup|admin|root|v\d+|\d+))*")
+# tokens that name a page, a request or a limit, not a credential, by the segment just before `token`
+NOT_CRED_TOKEN = {"page", "cursor", "next", "prev", "continuation", "pagination", "resume", "sync", "idempotency",
+                  "fencing", "lock", "lease", "request", "client", "csrf", "xsrf", "max", "min"}
+SHORT_CRED = r"passphrase|pwd|pass|(?:signing|encryption|master|hmac|jwt|session)[_-]?key"
 CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[A-Za-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
-             r"|(?!(?:[A-Za-z0-9]+[_-])*[A-Za-z0-9]*(?:page|cursor|next|prev|continuation|pagination|resume|sync|idempotency|fencing|lock|lease|request|client|csrf|xsrf|max|min)[_-]?token\b)[A-Za-z0-9]+token|secret_key"
-             r"|api[_-]?key|token|access_key|private_key|credentials?)")
+             rf"|[A-Za-z0-9]+token|secret_key|{SHORT_CRED}"
+             r"|api[_-]?key|token|access_key|private_key|credentials?)" + CRED_SUFFIX)
 # an upper-case name ending _KEY, _PASS or _PWD (`OPENAI_KEY`); a bare _KEY may also be a sort or cache key
 # a bold key or separator (`**password:**`) reads as a plain one
-ENV_KEY = r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD))"
+ENV_KEY = (r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD)(?:_(?:PROD|PRODUCTION|DEV|STAGING|STG|TEST|QA|UAT|LIVE"
+           r"|SANDBOX|RO|RW|OLD|NEW|PRIMARY|SECONDARY|BACKUP|ADMIN|ROOT|V\d+|\d+))*)")
 SECRET_ASSIGN = re.compile(
     rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b\**[\"']?\s*(=(?!=)|:)\**\s*"
     r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|\$\([^)\n]*\)"
@@ -96,14 +104,13 @@ URL_QUERY_CRED = re.compile(
     r"|api[_-]?key|password|passwd|pwd|client_secret|secret)=([A-Za-z0-9%+/=_.~-]{12,})", re.IGNORECASE)
 AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic|authorization\s*:\s*token)|Token)\s+([A-Za-z0-9._~+/-]{16,}=*)")
 # a key that names a credential, not a page or cursor token; its opaque value fails whatever the case
-CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[a-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
-                      r"|(?!(?:[a-z0-9]+[_-])*[a-z0-9]*(?:page|cursor|next|prev|continuation|pagination|resume|sync|idempotency|fencing|lock|lease|request|client|csrf|xsrf|max|min)[_-]?token$)[a-z0-9]+token|secret_key"
+CRED_KEY = re.compile(r"(?:(?:[a-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[a-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
+                      rf"|[a-z0-9]+token|secret_key|{SHORT_CRED}"
                       r"|api[_-]?key|access_key|private_key|credentials?)"
                       r"|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-]?)?token"
-                      # any other `<service>_token`, but not a page or cursor token
-                      r"|(?!(?:[a-z0-9]+[_-])*(?:page|cursor|next|prev|continuation|pagination|resume|sync|idempotency|fencing|lock|lease|request|client|csrf|xsrf|max|min)[_-]token$)"
-                      r"(?:[a-z0-9]+[_-])+token"
-                      rf"|{ENV_KEY}", re.IGNORECASE)
+                      # any other `<service>_token`; a page or cursor token is skipped by not_cred_token()
+                      r"|(?:[a-z0-9]+[_-])+token"
+                      rf"|{ENV_KEY})" + CRED_SUFFIX, re.IGNORECASE)
 # values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
 NOT_SECRET = re.compile(r"|\[redacted\]|\*{3,}|…|\.\.\.|none|null|nil|true|false", re.IGNORECASE)
 # an unquoted value alone at the end of a line or code span, shaped like a password (`secret: swordfish`),
@@ -122,6 +129,7 @@ SECRET_REF = re.compile(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{[A-Z_][A-Z0-9_]*(?::?\?[^}\
 CELL_SPLIT = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^\s*(```|~~~)")
 CODE_SPAN = re.compile(r"`[^`]*`")
+REJECTED = re.compile(r"[—–-]\s*rejected\b|\brejected\s+(?:because|as|for|since)\b", re.IGNORECASE)
 FILE_LINE = re.compile(r"^\s*[-*]\s+(Create|Modify|Delete|Test)\s*:\s*(.*)$")
 FILE_TOKEN = re.compile(r"`([^`\s]+?)(?::[\d,\-]+)?`|([^\s`,(][^\s`,]*?)(?::[\d,\-]+)?(?=[\s,]|$)")
 FILE_SEP = re.compile(r"\s*(?:(?:,|&|\+|\band\b)\s*)*")
@@ -462,22 +470,34 @@ def lead_name(span: str) -> re.Match | None:
     return LEAD_NAME.match(span, DECL_WORDS.match(span).end())
 
 
+RUST_PATH = re.compile(r"(?:[A-Za-z_]\w*::)+[A-Za-z_]\w*")
+
+
+def span_name(span: str) -> str | None:
+    """The name a code span gives: past a `path::` test-node prefix and declaration words; a
+    `crate::store::NoteStore::read` path gives its last two parts, `NoteStore.read`."""
+    node = re.match(r"\S+\.\w+::(\S.*)", span)
+    if node:
+        span = node.group(1)
+    start = DECL_WORDS.match(span).end()
+    rust = RUST_PATH.match(span, start)
+    if rust:
+        parts = [x for x in rust.group(0).split("::") if x not in ("crate", "self", "super")]
+        return ".".join(parts[-2:]) or None
+    m = LEAD_NAME.match(span, start)
+    return m.group(0).rstrip(".") if m else None
+
+
 def consumed_names(span: str) -> list[str]:
     """Symbol names a Consumes code span relies on; paths are skipped."""
     span = span.strip()
     imp = re.match(r"from\s+\S+\s+import\s+(.+)", span)
     if imp:
         return [n.strip() for n in imp.group(1).split(",") if n.strip()]
-    node = re.match(r"\S+\.\w+::(\S.*)", span)
-    if node:
-        span = node.group(1)
-    elif "/" in span or span.startswith("import "):
+    if not re.match(r"\S+\.\w+::", span) and ("/" in span or span.startswith("import ")):
         return []
-    m = lead_name(span)
-    if not m:
-        return []
-    name = m.group(0).rstrip(".")
-    if len(name) < 3 or name.lower() in {"none", "nothing"}:
+    name = span_name(span)
+    if not name or len(name) < 3 or name.lower() in {"none", "nothing"}:
         return []
     return [name]
 
@@ -485,36 +505,48 @@ def consumed_names(span: str) -> list[str]:
 CITE = re.compile(r"^(\S+?\.\w+):\d+(?:[-–,]\d+)*$")
 
 
+def consume_items(p: Phase):
+    """(line, name, cite) for each name a phase Consumes; cite matches the `path:line` right after it,
+    which says the phase uses that code as it is at the Base commit."""
+    for k, (line, span) in enumerate(p.consumes):
+        nxt = p.consumes[k + 1][1] if k + 1 < len(p.consumes) else ""
+        cite = CITE.match(nxt.strip())
+        for name in consumed_names(span):
+            yield line, name, cite
+
+
+def name_pattern(name: str) -> str:
+    """A dotted name as text, also written with `::`."""
+    return r"(?<!\w)" + r"(?:\.|::)".join(map(re.escape, name.split("."))) + r"(?!\w)"
+
+
 def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
     produced = preamble
     made = produced_names(phases)
     created = {path.split(":")[0] for q in phases for kind, path in q.files if kind == "Create"}
     for p in sorted(phases, key=lambda x: x.n):
-        for k, (line, span) in enumerate(p.consumes):
-            # a name followed by its own `path:line` uses that code as it is at the Base commit
-            nxt = p.consumes[k + 1][1] if k + 1 < len(p.consumes) else ""
-            cite = CITE.match(nxt.strip())
-            for name in consumed_names(span):
-                if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", produced):
-                    rep.fail("interfaces", line,
-                             f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
-                    continue
-                if cite and cite.group(1) in created:
-                    rep.fail("interfaces", line, f"Phase {p.n} cites `{nxt.strip()}` for `{name}`, but the spec "
-                             "Creates that file, so no such line exists at the Base commit")
-                    continue
-                if cite:
-                    continue
-                exact = {n for n, names in made.items() if n > p.n and name in names}
-                later = sorted(n for n, names in made.items() if n > p.n
-                               and any(m == name or name.startswith(m + ".") for m in names))
-                # an earlier class stands in for a member only when no later phase adds that exact member
-                earlier = any((name in names or any(m.startswith(name + ".") for m in names)) if exact
-                              else name_hits(name, names) for n, names in made.items() if n < p.n)
-                if later and not earlier:
-                    rep.fail("interfaces", line, f"Phase {p.n} consumes `{name}`, which only a later phase "
-                             f"(Phase {later[0]}) Produces; reorder the phases, or follow the name with "
-                             "today's `path:line` if the phase uses the code as it is at the Base commit")
+        for line, name, cite in consume_items(p):
+            if not re.search(name_pattern(name), produced):
+                rep.fail("interfaces", line,
+                         f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
+                continue
+            if cite and cite.group(1) in created:
+                rep.fail("interfaces", line, f"Phase {p.n} cites `{cite.group(0)}` for `{name}`, but the spec "
+                         "Creates that file, so no such line exists at the Base commit")
+                continue
+            if cite:
+                continue
+            exact = {n for n, names in made.items() if n > p.n and name in names}
+            later = sorted(n for n, names in made.items() if n > p.n
+                           and any(m == name or name.startswith(m + ".") for m in names))
+            # an earlier class stands in for a member only when no later phase adds that exact member
+            earlier = any((name in names or any(m.startswith(name + ".") for m in names)) if exact
+                          else name_hits(name, names) for n, names in made.items() if n < p.n)
+            if later and not earlier:
+                rep.fail("interfaces", line, f"Phase {p.n} consumes `{name}`, which only a later phase "
+                         f"(Phase {later[0]}) Produces; reorder the phases, or if an earlier phase makes it, "
+                         f"name it there as `{name}`, or follow the name with today's `path:line` "
+                         "if the phase uses the code as it is at the Base commit")
         produced += p.produces_text
 
 
@@ -522,12 +554,14 @@ def produced_names(phases: list[Phase]) -> dict[int, set[str]]:
     """The names each phase's Produces spans start with; a `path::name` span gives its name."""
     out: dict[int, set[str]] = {}
     for q in phases:
-        for t in CODE_SPAN.findall(q.produces_text):
-            t = t.strip("`").strip()
-            node = re.match(r"\S+\.\w+::(\S.*)", t)
-            m = lead_name(node.group(1) if node else t)
-            if m:
-                out.setdefault(q.n, set()).add(m.group(0).rstrip("."))
+        for c in CODE_SPAN.finditer(q.produces_text):
+            name = span_name(c.group(0).strip("`").strip())
+            if name:
+                out.setdefault(q.n, set()).add(name)
+                # `def delete(self, key) -> None` on SyncClient makes `SyncClient.delete`
+                on = re.match(r"\s+(?:on|of)\s+`?([A-Z]\w*)`?", q.produces_text[c.end():])
+                if on and "." not in name:
+                    out[q.n].add(f"{on.group(1)}.{name}")
         out.setdefault(q.n, set())
     return out
 
@@ -546,11 +580,15 @@ def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
     edges = {p.n: set(p.depends) - {p.n} for p in phases}
     for p in phases:
         earlier = {n: names for n, names in made.items() if n < p.n}
-        for _, span in p.consumes:
-            for name in consumed_names(span):
-                last = name.rsplit(".", 1)[-1]
-                edges[p.n] |= {n for n, names in earlier.items() if name_hits(name, names)} or {
-                    n for n, names in earlier.items() if any(m.rsplit(".", 1)[-1] == last for m in names)}
+        for _, name, cite in consume_items(p):
+            if cite:  # today's code, which no phase of this spec provides
+                continue
+            last = name.rsplit(".", 1)[-1]
+            direct = {n for n, names in earlier.items() if name_hits(name, names)}
+            # by the last part alone only for an instance (`client.put`) or a bare name, not another class
+            if not direct and ("." not in name or name[:1].islower()):
+                direct = {n for n, names in earlier.items() if any(m.rsplit(".", 1)[-1] == last for m in names)}
+            edges[p.n] |= direct
     return edges
 
 
@@ -739,6 +777,17 @@ def opaque(value: str, size: int, loose: bool = False) -> bool:
         re.search(r"\d", value) and re.search(r"[a-z]", value) and re.search(r"[A-Z]", value)))
 
 
+def not_cred_token(key: str) -> bool:
+    """`pageToken`, `next_page_token`, `idempotencytoken`: the segment before `token` names a page, a
+    request or a limit; `adminToken` stays a credential although it ends in 'min'."""
+    segs = [x.lower() for x in re.findall(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])", key)]
+    if not segs or not segs[-1].endswith("token"):
+        return False
+    if segs[-1] != "token":
+        return segs[-1][:-5] in NOT_CRED_TOKEN
+    return len(segs) > 1 and segs[-2] in NOT_CRED_TOKEN
+
+
 def check_secrets(lines: list[str], rep: Report) -> None:
     """The spec is committed and pushed; a credential in it is published."""
     fix = "write [redacted] and cite where the value lives"
@@ -769,6 +818,8 @@ def check_secrets(lines: list[str], rep: Report) -> None:
             pairs.append((m.group(1), m.group(2), quoted, next(g for g in m.group(3, 4, 5) if g is not None), review))
         for key, sep, quoted, value, review in pairs:
             if NOT_SECRET.fullmatch(value) or (SECRET_REF.fullmatch(value) if quoted else SECRET_REF.match(value)):
+                continue
+            if not_cred_token(key.lstrip("_")):
                 continue
             # a bare *_KEY may name a sort or cache key: only an opaque value with no path or dot fails;
             # a bare *_PASS may name a pass of a job (`FIRST_PASS=2`): only a value with letters and digits fails
@@ -879,8 +930,11 @@ def check_questions(lines, oq, phases, rep: Report) -> set[str]:
         if not any(q in p.gated_on for p in phases):
             rep.fail("waiver", i + 1, f"waived {q} gates no phase (add 'Gated on: {q}')")
         b = Q_BLOCKS.search(block)
-        said = re.sub(r"(\d)\s*(?:—|\bthrough\b|\bthru\b|\bto\b)\s*(\d)", r"\1-\2", b.group(1) if b else "")
-        if re.search(r"\bonwards?\b|\band (?:later|beyond|after)\b|\bor later\b|\+", said):
+        said = re.sub(r"(\d)\s*(?:—|–|-|\bthrough\b|\bthru\b|\bto\b)\s*(?:phases?\s+)?(\d)", r"\1-\2",
+                      b.group(1) if b else "", flags=re.IGNORECASE)
+        # the phase list comes before any '(<requirement it holds up>)'
+        if re.search(r"\bonwards?\b|\blater\b|\bbeyond\b|\bafter\b|\bsubsequent\b|\bfollowing\b|\bremaining\b"
+                     r"|\bevery phase\b|\ball phases\b|\d\s*\+", said.split("(")[0], re.IGNORECASE):
             rep.fail("waiver", i + 1, f"waived {q} blocks an open-ended range; name every phase it blocks")
         named = {n for seg in PHASE_LIST.findall(said)
                  for a, z in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", seg) for n in range(int(a), int(z or a) + 1)}
@@ -1002,7 +1056,10 @@ def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> 
     else:
         placed: dict[int, int] = {}
         wave_of: dict[int, int] = {}
+        parallel: set[int] = set()
         for k, (line, cells) in enumerate(waves):
+            if len(cells) > 2 and re.search(r"parallel|worktree", cells[2], re.IGNORECASE):
+                parallel.add((wave_numbers(cells[0]) or [k + 1])[0])
             for n in wave_numbers(cells[1] if len(cells) > 1 else ""):
                 if n in placed:
                     rep.fail("build-plan", line, f"Phase {n} sits in two waves")
@@ -1028,6 +1085,12 @@ def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> 
                 if first != p.n:
                     rep.fail("build-plan", placed[p.n],
                              f"Phases {first} and {p.n} both change `{path}` in wave {wave_of[p.n]}")
+            for cp in sorted({c.group(1) for _, _, c in consume_items(p) if c}):
+                for q in sorted(phases, key=lambda x: x.n):
+                    if (q.n != p.n and wave_of.get(q.n) == wave_of[p.n] in parallel
+                            and any(k in ("Modify", "Delete") and f.split(":")[0] == cp for k, f in q.files)):
+                        rep.fail("build-plan", placed[p.n], f"Phase {p.n} uses today's `{cp}`, which Phase {q.n} "
+                                 f"changes in the same parallel wave; put Phase {q.n} in a later wave")
             for d in sorted(p.requires):
                 if d not in wave_of:
                     rep.fail("build-plan", placed[p.n], f"Phase {p.n} requires Phase {d} deployed, "
@@ -1112,7 +1175,8 @@ def check(path: Path) -> Report:
     check_placeholders(lines, rep)
     check_ledger(lines, find(secs, "brief"), rep)
     check_phases(phases, change, rep)
-    check_interfaces(phases, "\n".join(lines[: impl[0]]), rep)
+    # a name kept only as a rejected alternative (`X — rejected because ...`) defines nothing
+    check_interfaces(phases, "\n".join(l for l in lines[: impl[0]] if not REJECTED.search(l)), rep)
     arch = find(secs, "architecture", "design")
     manifest = manifest_paths(lines, *arch, rep) if arch and arch != impl else []
     check_manifest(manifest + manifest_paths(lines, *impl, rep), phases, rep)
@@ -1146,7 +1210,7 @@ def check_placement(lines, secs, impl, oq, bp, rep: Report) -> None:
             continue
         q = Q_ANY.match(raw)
         if q and not inside(oq, i):
-            rep.fail("open-questions", i + 1, f"{q.group(1)} sits outside the Open Questions section; "
+            rep.fail("open-questions", i + 1, f"{q.group(1) or q.group(2)} sits outside the Open Questions section; "
                      "every question goes there, where the handoff gate reads it")
         m = re.match(r"^#{1,6}\s+Phase\s+(\d+)(?![\w.])", raw, re.IGNORECASE)
         if m and not inside(impl, i):

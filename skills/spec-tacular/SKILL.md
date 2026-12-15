@@ -413,8 +413,8 @@ a one-screen **Build Plan** section to the spec, following
 
 - **Waves.** Group §7's phases into waves from their `Consumes` / `Produces`
   lines. Phases in the same wave run in parallel only when their files are
-  disjoint and they share no migration or state. Put contract phases first and
-  the riskiest phase early.
+  disjoint, they share no migration or state, and neither consumes the other
+  (a `path:line` cite included). Contract phases first, riskiest phase early.
 - **Routing.** For each phase, name the skill or agent that builds it and the
   one that reviews it, using only what is installed in this session.
 - **Start here.** The worktree, the scoped commands that start the build (one

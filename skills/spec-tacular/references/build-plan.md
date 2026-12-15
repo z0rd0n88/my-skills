@@ -48,7 +48,8 @@ from guesswork:
   - their file sets in the manifest are disjoint;
   - neither runs a migration, or changes shared state or config the other
     reads;
-  - neither consumes the other.
+  - neither consumes the other, nor uses today's code (a `path:line` cite)
+    that the other changes.
   If any of these fails, put them in consecutive waves and say which rule
   forced it.
 - **Contract first.** When several phases share an interface, the phase that
