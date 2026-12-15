@@ -19,9 +19,6 @@ the spec is `READY` on arrival instead of being kicked back.
 | Consumer | Invocation | What it does with the spec |
 |---|---|---|
 | `baton-runner` | `/baton-runner` with the spec's phase list | Splits it into phases, classifies each `READY` / `THIN` / `BLOCKED`, then runs implement → review → fix per phase |
-| `multi-agent-developer` | `multi-agent-developer file <spec-path>` | Feeds the spec verbatim to its explorer and synthesizer; specialist briefs carry it as a compressed TARGET block (code blocks and identifiers preserved verbatim) |
-| `code-rinse-repeat` | `code-rinse-repeat <spec-path>` | Builds it, then runs a round-1 conformance pre-pass: every acceptance criterion → PASS / FAIL / AMBIGUOUS with `file:line` evidence |
-| `superpowers:writing-plans` | invoked with the spec | Expands each phase into typed, TDD-stepped tasks with literal test code |
 | `spec-to-test-development` | `/spec-to-test-development <spec-path>` | Skips its own spec step; a fresh session writes failing tests from the spec alone, then the main session implements against those frozen tests |
 
 ## Where this spec stops
@@ -33,8 +30,8 @@ literal test bodies, implementation snippets, or per-step commit choreography.
 That boundary is deliberate. Test code in the spec would duplicate what the TDD
 rounds produce, blow the 16 KB inject budget, and freeze implementation detail
 before the implementer has seen the codebase. If a phase needs that level of
-prescription, hand the finished spec to `superpowers:writing-plans` — it is
-built for exactly that expansion, and it expects a spec of this shape as input.
+prescription, it belongs in the plan the builder writes from this spec, not in
+the spec itself.
 
 What spec-tacular *does* owe that layer is the part a plan cannot recover on its
 own: exact interfaces between phases — signatures *plus* the contract types
@@ -96,7 +93,7 @@ not.
 
 ## Writing a criterion a conformance pass can grade
 
-The conformance pre-pass answers PASS / FAIL / AMBIGUOUS per criterion and cites
+A conformance pass answers PASS / FAIL / AMBIGUOUS per criterion and cites
 `file:line`. `AMBIGUOUS` is the wasted outcome — the grader can return no
 verdict on it, so the criterion protects nothing, and in `baton-runner`'s
 per-phase review an ungradable criterion surfaces as an issue to chase rather
@@ -122,28 +119,36 @@ Three phrasing rules on top of the pattern:
 - **At least one negative-path criterion per phase** — what must NOT happen and
   what the caller sees instead. An AC set of happy paths only means every
   failure branch ships as the implementer's guess.
-- **Mark `[cross-phase]` criteria** — ones only checkable after a later phase
-  lands. The marker is advisory: no current grader parses it, but it tells a
-  per-phase reader (human or future grader) that the missing evidence is a
-  sequencing artifact, so a FAIL on it is not read as a defect.
+- **No criterion waits on a later phase.** One only checkable after a later
+  phase lands belongs to that later phase: `baton-runner`'s review marks a
+  phase CLEAN only when every criterion has a passing test, so it would stall
+  the earlier one. The checker FAILs the words "cross-phase" in a criterion,
+  and any bracketed marker before its ID but `[constraint]`, `[gated: Q-<n>]` and a checkbox.
 
 ## Closing the loop
 
-End the run by telling the user the spec path, the first wave from the Build
-Plan, and the command that starts it:
+End the run by committing and pushing the spec (SKILL.md, "Handoff"), then
+telling the user the spec path, the commit SHA, the first wave from the Build
+Plan, and Start here's command, which stops before any `Requires deployed:`
+phase (build-plan.md, "Waves"):
 
 ```
-docs/specs/<slug>.md is ready. Build Plan: 3 waves; wave 2 runs phases 2 and 3 in parallel.
+docs/specs/<slug>.md is ready (commit <sha>). Build Plan: 3 waves, one phase each.
 Start:  /baton-runner  (phases 1-N from §7)
-Or whole-spec:  /code-rinse-repeat docs/specs/<slug>.md
 ```
+
+If a phase carries `Requires deployed:`, the list stops before its wave, e.g.
+`/baton-runner  (phases 1, 2 from §7)`, and the same line gives the scoped
+command that resumes from that phase once the phases its `Requires deployed:` line names are live in production,
+e.g. `/baton-runner  (phases 3 from §7)` (build-plan.md, "Waves").
 
 A spec with user-waived open questions is **partial**, never "ready" — report
-it as such, naming the gated phases and the buildable subset:
+it as such, naming every gated phase (dependents included; see SKILL.md,
+"Unanswered questions block the handoff") and the buildable phases by number:
 
 ```
-docs/specs/<slug>.md is PARTIAL — phases <X>-<Y> gated on Q-<n>.
-Build the buildable set:  /baton-runner  (phases 1-<X-1> from §7)
+docs/specs/<slug>.md is PARTIAL (commit <sha>) — phases 3 and 5 gated on Q-2.
+Build the buildable set:  /baton-runner  (phases 1, 2 and 4 from §7)
 ```
 
 If any requirement above is unmet, say so explicitly and name the gap. A spec
