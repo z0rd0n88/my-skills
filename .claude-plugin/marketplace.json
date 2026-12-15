@@ -36,7 +36,7 @@
       "name": "zord-workflow",
       "source": "./",
       "strict": false,
-      "description": "Multi-phase build runners, batons and handoffs, branch and PR wrap-up, specs and weekly wrap-ups, session and cloud-environment helpers, plain-language writing modes, and desktop/browser tools.",
+      "description": "Multi-phase build runners, batons and handoffs, branch and PR wrap-up, specs and weekly wrap-ups, session and cloud-environment helpers, plain-language writing modes, and desktop/browser tools, and raster-to-SVG conversion.",
       "author": {
         "name": "z0rd0n88"
       },
@@ -70,7 +70,8 @@
         "./skills/wrapup-specs",
         "./skills/zoom-out",
         "./skills/baton-runner",
-        "./skills/teammate-handoff"
+        "./skills/teammate-handoff",
+        "./skills/oaustegard-image-to-svg"
       ]
     },
     {
