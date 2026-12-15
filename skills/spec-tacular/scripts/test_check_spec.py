@@ -607,6 +607,102 @@ class Breaks(unittest.TestCase):
                 rep = run(self.with_line(extra))
                 self.assertFalse(rep.failed, rep.render())
 
+    # --- code-spanned prose mentions (G1), *_PASS settings (G2), lone-word passwords (G3) ---
+    MENTION = ("\n4. Checkpoint after wave 1: AC-1.1 passes in `baton-runner`'s per-phase review, as in "
+               "`big-next-job`’s runs and each `Agent`'s worktree; once Q-1 is answered, `baton-runner` picks up Phase 2.")
+
+    def test_code_spanned_prose_mention_is_not_a_command(self):
+        gated = gate_phase_2(GOOD)
+        for text in (GOOD.replace("- Depends on: Phase 1\n", self.REQUIRES_2).replace(
+                         "`/baton-runner` over §7.", self.STOP_1 + "`/baton-runner` (phases 2 from §7).\n"
+                         "3. Checkpoint after wave 1: AC-1.1 passes in `baton-runner`'s per-phase review."),
+                     gated.replace(PARTIAL_START, PARTIAL_START + "\n3. Once Q-1 is answered, `baton-runner` picks up Phase 2."),
+                     gated.replace(PARTIAL_START, "`/baton-runner` (phases 1 from §7); Phase 2 is gated on Q-1: once Q-1 "
+                                   "is answered, `baton-runner` picks up Phase 2."),
+                     gated.replace(PARTIAL_START, PARTIAL_START + "\n3. Checkpoint: AC-1.1 passes, as `big-next-job` "
+                                   "does, in `remote-session-orchestration`’s sessions.")):
+            with self.subTest(text=text[-160:]):
+                rep = run(text)
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_code_spanned_command_bypasses_fail(self):
+        for cmd in ("`baton-runner` over §7.", "**`baton-runner`** (phases 1, 2 from §7).", "`baton-runner docs/specs/sync.md`.",
+                    "`my-skills:baton-runner`  over §7.", "Run `big-next-job`.", "`baton-runner (phases 1, 2 from §7)`.",
+                    "then `baton-runner` with this spec.", "`big-next-job` `docs/specs/sync.md`.",
+                    "`/baton-runner`'s full pass over §7.", "run `remote-session-orchestration`’s sessions.",
+                    "`remote-session-orchestration` for each phase.", "`Agent` per phase."):
+            with self.subTest(cmd=cmd):
+                self.assertFails(gate_phase_2(GOOD).replace(PARTIAL_START, cmd + " Phase 2 is gated on Q-1."),
+                                 "build-plan", "Phase 2, which is gated")
+
+    def test_taught_start_here_forms_with_prose_mentions_pass(self):
+        gated = gate_phase_2(GOOD)
+        deployed = GOOD.replace("- Depends on: Phase 1\n", self.REQUIRES_2)
+        for text in (GOOD, GOOD.replace("`/baton-runner` over §7.", "/baton-runner  (phases 1-N from §7)"),
+                     GOOD.replace("`/baton-runner` over §7.", "`/spec-to-test-development docs/specs/sync.md`"),
+                     GOOD.replace("`/baton-runner` over §7.", self.AGENT + ", merged in wave order."),
+                     GOOD.replace("`/baton-runner` over §7.", "separate sessions via `remote-session-orchestration`."),
+                     GOOD.replace("`/baton-runner` over §7.", "`big-next-job` with this spec as the brief."),
+                     gated.replace(PARTIAL_START, "`big-next-job` with this spec as the brief, scoped as "
+                                   "`(phases 1 from §7)`; Phase 2 is gated on Q-1."),
+                     gated.replace(PARTIAL_START, "`/big-next-job docs/specs/sync.md (phases 1 from §7)`; "
+                                   "Phase 2 is gated on Q-1."),
+                     gated.replace(PARTIAL_START, self.AGENT + " for `(phases 1 from §7)`; Phase 2 is gated on Q-1."),
+                     gated.replace(PARTIAL_START, "/baton-runner  (phases 1 from §7). Phase 2: gated on Q-1."), gated,
+                     deployed.replace("`/baton-runner` over §7.", self.STOP_1 + "`/baton-runner` (phases 2 from §7)."),
+                     deployed.replace("`/baton-runner` over §7.", "`/my-skills:baton-runner` (phases 1 from §7); once "
+                                      "Phase 1 is live in production, `/my-skills:baton-runner` (phases 2 from §7)."),
+                     self.parallel_then_deployed().replace(
+                         "`/baton-runner` over §7.", "one worktree per phase (`Agent` with `isolation: \"worktree\"`, or "
+                         "separate sessions via `remote-session-orchestration`) for `(phases 1, 2 from §7)`, merged in "
+                         "wave order" + self.DEPLOY_3)):
+            with self.subTest(text=text[-160:]):
+                rep = run(text.replace("\n3. Checkpoint: AC-1.1 and AC-1.2 pass.", "\n3. Checkpoint: AC-1.1 and AC-1.2 "
+                                       "pass." + self.MENTION))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_pass_setting_is_not_a_credential(self):
+        for extra in ("`FIRST_PASS=enabled`", "`MULTI_PASS=3`", "`SKIP_PASS=1`", "`SECOND_PASS=true`", "`BYPASS=on`",
+                      "`COMPASS=north`", "`export RENDER_PASS=shadow_map`", "`LINT_PASS = strict`"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse(rep.failed, rep.render())
+
+    def test_pass_credential_bypasses_fail(self):
+        for extra in ("`DB_PASS=hunter2`", "`export SMTP_PASS=s3cr3tPw`", "`REDIS_PASS=\"Pa55word!\"`",
+                      "`MYSQL_ROOT_PASS = r00tpass`", "**DB_PASS**=hunter2", "`DB_PASS: " + "abcd1234efgh5678`",
+                      "`FIRST_PASS=" + "Tr0ub4dor&3`", "`DB_PASSWORD=enabled`", "`DB_PWD=hunter`",
+                      "**Password:** " + "Hunter2-Prod-Db-9f8a", "**api_key**: " + "9f8a7c6e5d4b3a2f1e0d",
+                      "\n| Name | Value |\n|---|---|\n| DB_PASS | 9f8e7d6c" + "5b4a39281706aa |"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+        rep = run(self.with_line("`DB_PASS=swordfish`"))
+        self.assertFalse(rep.failed, rep.render())
+        self.assertTrue(kinds(rep, "secrets"), rep.render())
+
+    def test_lone_word_password_is_review(self):
+        for extra in ("password: correcthorsebatterystaple", "secret: swordfish", "`password: hunter22`",
+                      "password:   correcthorse   ", "Password: Swordfish.", "db_password: correcthorse  # prod",
+                      "**Password:** swordfish", "**secret**: swordfish", "password: changeme",
+                      "\n| Setting | Value |\n|---|---|\n| config | `password: swordfish` |",
+                      "password: example-Hunter", "password: required1", "password: DB_PASSWORDx"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse(rep.failed, rep.render())
+                self.assertTrue(kinds(rep, "secrets"), rep.render())
+
+    def test_lone_word_near_misses_pass(self):
+        for extra in ("password: required", "secret: see vault", "token: none", "**Password:** optional.",
+                      "api_key: example", "token: placeholder", "password: [redacted]", "password: DB_PASSWORD",
+                      "password: $DB_PASSWORD", "secret: AES-256-GCM, rotated every 90 days",
+                      "token: base64url-encoded, 32 random bytes", "The password: changes every 90 days",
+                      "`SyncClient(token: str, api_key: str = \"\")`", "secret: vault/sync/db",
+                      "password reset links expire after 24 hours", "`api_key: settings.api_key`",
+                      "**Token:** expires after 1 hour", "`**MAX_TOKENS**=1024`"):
+            with self.subTest(extra=extra):
+                rep = run(self.with_line(extra))
+                self.assertFalse(kinds(rep, "secrets"), rep.render())
+
     def test_consumer_in_producer_wave_fails(self):
         self.assertFails(GOOD.replace(WAVES, "| 1 | 1, 2 | parallel, one worktree each | both |\n"),
                          "build-plan", "Phase 2 builds on Phase 1")

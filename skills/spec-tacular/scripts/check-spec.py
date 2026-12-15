@@ -74,9 +74,10 @@ SECRET_SHAPES = [
 CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|token|access_key|private_key"
              r"|credentials?)")
 # an upper-case name ending _KEY, _PASS or _PWD (`OPENAI_KEY`); a bare _KEY may also be a sort or cache key
+# a bold key or separator (`**password:**`) reads as a plain one
 ENV_KEY = r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD))"
 SECRET_ASSIGN = re.compile(
-    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b[\"']?\s*(=(?!=)|:)\s*"
+    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b\**[\"']?\s*(=(?!=)|:)\**\s*"
     r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|\$\([^)\n]*\)"
     r"|[^\s\"'`,;)}]*)(?=[\s\"'`,;)}]|$))",
     re.IGNORECASE,
@@ -95,6 +96,12 @@ CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:password|passwd|secret|secret_key|a
                       rf"|{ENV_KEY}", re.IGNORECASE)
 # values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
 NOT_SECRET = re.compile(r"|\[redacted\]|\*{3,}|…|\.\.\.|none|null|nil|true|false", re.IGNORECASE)
+# an unquoted value alone at the end of a line or code span, shaped like a password (`secret: swordfish`),
+# unless the whole value is a word that says it is elsewhere, or an env var's name
+LONE_END = r"\.?(?:\s*(?:$|[`|])|\s+#)"
+LONE_VALUE = re.compile(rf"(?!(?:required|optional|example|placeholder|redacted){LONE_END})"
+                        rf"(?-i:(?![A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+{LONE_END}))[\w!@#$%^&*+=~-]{{6,}}{LONE_END}",
+                        re.IGNORECASE)
 # ...or a secret manager's reference: `${X:?msg}`, `$(aws secretsmanager ...)`, a vault path, ARN or GCP secret name
 SECRET_REF = re.compile(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{[A-Z_][A-Z0-9_]*(?::?\?[^}\n]*|:?-)?\}|\$[A-Z_][A-Z0-9_]*(?![\w-])"
                         r"|(?:os\.environ|os\.getenv|getenv|process\.env|System\.getenv|ENV|env|settings|config)[.\[(]"
@@ -119,10 +126,11 @@ CONSUMES_WORDS = {"none", "nothing", "from", "in", "at", "and", "via", "phase", 
 COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner(?:-managed)?|big-next-job|spec-to-test-development"
                      r"|remote-session-orchestration)(?![\w/-]|\.\w)|`(Agent)\b")
 PARALLEL = {"Agent", "remote-session-orchestration"}
-# a name outside '/' and backticks is a command only after 'run', or before its phase list, a path, 'over' or 'with'
-BARE_RUN = re.compile(r"\brun\b[*_\s]*$", re.IGNORECASE)
-BARE_TAIL = re.compile(r"[*_\s]*(?:over\b|with\s+th(?:is|e)\s+spec\b|\(?\s*phases?\s+(?:\d|N\b)|[^\s`()*]*/|\S+\.md\b)",
-                       re.IGNORECASE)
+# a name without '/', in backticks or not, is a command only after 'run', or before its phase list, a path,
+# 'over' or 'with'; a backticked parallel step also on its own, but not as a possessive (`Agent`'s)
+BARE_RUN = re.compile(r"\brun\b[*_\s`]*$", re.IGNORECASE)
+BARE_TAIL = re.compile(r"[*_\s`]*(?:over\b|with\s+th(?:is|e)\s+spec\b|\(?\s*phases?\s+(?:\d|N\b)|[^\s`()*]*/"
+                       r"|\S+\.md\b)", re.IGNORECASE)
 # what may sit between the command and its phase list: spaces, backticks, bold marks, a spec path, big-next-job's brief
 SCOPE_SKIP = re.compile(r"[\s`*_]+|[^\s`()*]*[/.][^\s`()*]*|with\s+th(?:is|e)\s+spec\s+as\s+(?:the|its)\s+brief,?"
                         r"|scoped\s+as\b", re.IGNORECASE)
@@ -695,20 +703,24 @@ def check_secrets(lines: list[str], rep: Report) -> None:
         pairs = []
         if raw.lstrip().startswith("|"):  # a table row: a cell that names a credential, then a one-word value
             cells = [c.strip().strip("`*\"' ") for c in CELL_SPLIT.split(raw.strip().strip("|"))]
-            pairs = [(k, ":", False, v, True) for k, v in zip(cells, cells[1:])
+            pairs = [(k, ":", False, v, False) for k, v in zip(cells, cells[1:])
                      if CRED_KEY.fullmatch(k) and re.fullmatch(r"\S+", v)]
         for m in SECRET_ASSIGN.finditer(raw):
             quoted = m.group(3) is not None or m.group(4) is not None
-            pairs.append((m.group(1), m.group(2), quoted, next(g for g in m.group(3, 4, 5) if g is not None), False))
-        for key, sep, quoted, value, cell in pairs:
+            review = quoted or m.group(2) == "=" or m.group(1).isupper() or bool(LONE_VALUE.match(raw, m.start(5)))
+            pairs.append((m.group(1), m.group(2), quoted, next(g for g in m.group(3, 4, 5) if g is not None), review))
+        for key, sep, quoted, value, review in pairs:
             if NOT_SECRET.fullmatch(value) or (SECRET_REF.fullmatch(value) if quoted else SECRET_REF.match(value)):
                 continue
-            # a bare *_KEY may name a sort or cache key: only an opaque value with no path or dot fails
+            # a bare *_KEY may name a sort or cache key: only an opaque value with no path or dot fails;
+            # a bare *_PASS may name a pass of a job (`FIRST_PASS=2`): only a value with letters and digits fails
             soft = key.endswith("_KEY") and not re.fullmatch(CRED_NAME, key, re.IGNORECASE)
+            word = key.endswith("_PASS") and not re.fullmatch(r"(?=.*[A-Za-z])(?=.*\d).{6,}", value)
             if (opaque(value, 12) and not re.search(r"[/.:]", value)) if soft else (
-                    (key.isupper() and sep == "=") or (CRED_KEY.fullmatch(key.lstrip("_")) and opaque(value, 12))):
+                    (key.isupper() and sep == "=" and not word)
+                    or (CRED_KEY.fullmatch(key.lstrip("_")) and opaque(value, 12))):
                 rep.fail("secrets", i, f"`{key}` is given a literal value; {fix}")
-            elif not cell and (quoted or sep == "=" or key.isupper()):
+            elif review:
                 rep.review("secrets", i, f"`{key}` is given a literal value; a real credential ({fix}) "
                            "or an example value?")
 
@@ -864,8 +876,9 @@ def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], 
         if l.startswith("### "):
             break
         spans = [m.span() for m in CODE_SPAN.finditer(l)]
-        cmds = [c for c in COMMAND.finditer(l) if c.group(0)[0] in "/`" or any(a < c.start() < b for a, b in spans)
-                or BARE_RUN.search(l, 0, c.start()) or BARE_TAIL.match(l, c.end())]
+        cmds = [c for c in COMMAND.finditer(l) if c.group(0)[0] == "/" or BARE_RUN.search(l, 0, c.start())
+                or BARE_TAIL.match(l, c.end()) or (c.group(1) or c.group(2)) in PARALLEL
+                and any(a <= c.start() < b for a, b in spans) and not re.match(r"`?['’]s\b", l[c.end():])]
         names = [c.group(1) or c.group(2) for c in cmds]
         for j, c in enumerate(cmds):
             tail = l[c.end(): cmds[j + 1].start() if j + 1 < len(cmds) else len(l)]
