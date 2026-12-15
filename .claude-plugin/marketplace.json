@@ -30,7 +30,8 @@
         "./skills/total-review",
         "./skills/total-review-scaffold"
       ],
-      "commands": "./refs/commands"
+      "commands": "./refs/commands",
+      "hooks": "./refs/hooks/review-session-guard.json"
     },
     {
       "name": "zord-workflow",

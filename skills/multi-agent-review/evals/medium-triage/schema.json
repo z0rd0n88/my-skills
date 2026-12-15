@@ -1,0 +1,6 @@
+{"type":"object","additionalProperties":false,
+ "required":["reasoning","decision","criterion"],
+ "properties":{
+  "reasoning":{"type":"string"},
+  "decision":{"type":"string","enum":["fix","defer"]},
+  "criterion":{"type":"string","enum":["a_size","b_regression_risk","c_pre_existing","applies_and_cheap"]}}}

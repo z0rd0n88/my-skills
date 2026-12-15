@@ -4,6 +4,7 @@
 #   2. every listed skill folder exists and holds a SKILL.md
 #   3. every skills/<name>/ is listed in exactly one plugin (an unlisted skill loads in no plugin)
 #   4. there is no root commands/ folder (every plugin would load it; commands live in refs/commands/)
+#   5. there is no root hooks/ folder (every plugin would load it; hooks live in refs/hooks/)
 # Exit: 0 ok, 1 violation, 2 misconfigured.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -36,6 +37,14 @@ for skill in sorted(os.listdir("skills")):
 
 if os.path.isdir("commands"):
     fail.append("commands/ exists: every plugin would load it; put commands in refs/commands/ instead")
+
+if os.path.isdir("hooks"):
+    fail.append("hooks/ exists: every plugin would load it; put hook files in refs/hooks/ and name them in one plugin's `hooks`")
+for e in d.get("plugins", []):
+    h = e.get("hooks")
+    for path in ([h] if isinstance(h, str) else h if isinstance(h, list) else []):
+        if isinstance(path, str) and not os.path.isfile(os.path.normpath(path)):
+            fail.append(f"{e.get('name', '?')}: hooks file {path} does not exist")
 
 for f in fail:
     print(f, file=sys.stderr)

@@ -1,0 +1,21 @@
+{
+  "description": "Warn when a code review is about to run in the context that wrote the code (see refs/hooks/README.md).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Skill|Agent",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/refs/hooks/review_session_guard.py\"", "timeout": 15 }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "matcher": "^.*review",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/refs/hooks/review_session_guard.py\"", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}
