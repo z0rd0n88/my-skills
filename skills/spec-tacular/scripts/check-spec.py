@@ -44,7 +44,7 @@ BASE_COMMIT = re.compile(r"^\s*(?:[-*+]\s+)?[*_]*base commit(?:\s+sha)?[*_]*\s*(
                          re.IGNORECASE)
 Q_DEF = re.compile(r"^\s*[-*]\s+(Q-\d+)\s*:")
 # a question in any list or table form, for finding one outside Open Questions
-Q_ANY = re.compile(r"^\s*(?:(?:(?:[-*+>]|\d+[.)]|\||#{1,6})\s*)+[*_`]*(Q-\d+)\b|[*_`]*(Q-\d+)[*_`]*\s*[:—–])")
+Q_ANY = re.compile(r"^\s*(?:(?:(?:[-*+>]|\d+[.)]|\||#{1,6})\s*)+[*_`(]*(Q-\d+)\b|[*_`(]*(Q-\d+)[*_`]*\s*[:—–.)])")
 L_ROW = re.compile(r"^\s*\|\s*[*_`]*(L-\d+)[*_`]*\s*\|")
 L_ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+[*_`]*L-\d+\b")
 L_CELL = re.compile(r"[*_`]*L-\d+[*_`]*")
@@ -74,6 +74,9 @@ SECRET_SHAPES = [
     ("Telegram bot token", re.compile(r"(?<![\w])(?:bot)?\d{8,10}:AA[\w-]{30,}")),
     ("Discord webhook", re.compile(r"\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[\w-]{20,}")),
     ("Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
+    ("Stripe webhook secret", re.compile(r"\bwhsec_[A-Za-z0-9]{20,}")),
+    ("Google OAuth client secret", re.compile(r"\bGOCSPX-[\w-]{20,}")),
+    ("Vault token", re.compile(r"\bhv[sb]\.[\w-]{20,}")),
 ]
 # words a credential name may end with after the credential word: `DB_PASSWORD_PROD`, `apiKeyV2`
 CRED_SUFFIX = (r"(?:[_-]?(?:prod|production|dev|develop|staging|stage|stg|test|testing|qa|uat|live|sandbox"
@@ -82,16 +85,26 @@ CRED_SUFFIX = (r"(?:[_-]?(?:prod|production|dev|develop|staging|stage|stg|test|t
 NOT_CRED_TOKEN = {"page", "cursor", "next", "prev", "continuation", "pagination", "resume", "sync", "idempotency",
                   "fencing", "lock", "lease", "request", "client", "csrf", "xsrf", "max", "min"}
 SHORT_CRED = r"passphrase|pwd|pass|(?:signing|encryption|master|hmac|jwt|session)[_-]?key"
-CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[A-Za-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
+CRED_CORE = (r"(?:[A-Za-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[A-Za-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
              rf"|[A-Za-z0-9]+token|secret_key|{SHORT_CRED}"
-             r"|api[_-]?key|token|access_key|private_key|credentials?)" + CRED_SUFFIX)
+             r"|api[_ -]?key|token|access_key|private_key|credentials?)")
+# any other word after the credential word (`DB_PASSWORD_EU`, `SECRET_KEY_BASE`) still names a credential,
+# unless it names a setting of one (`PASSWORD_MIN_LENGTH`); such a name fails only on an opaque value
+OPEN_SUFFIX = (r"(?:[_-]?(?!(?:min|max|length|len|ttl|seconds|secs|ms|minutes|hours|days|hash|hashed|file|path|dir"
+               r"|name|id|count|size|type|url|uri|endpoint|env|var|ref|policy|rotation|expiry|expires|header|field"
+               r"|prefix|regex|pattern|enabled|required|mode|version|store|backend|provider)(?![a-z0-9]))[A-Za-z0-9]+)*")
+CRED_NAME = CRED_CORE + OPEN_SUFFIX
+CRED_STRICT = re.compile(CRED_CORE + CRED_SUFFIX, re.IGNORECASE)
+# a label in words that names a credential (`Prod DB password`), for a table cell or a phrase
+LABEL_CRED = re.compile(r"\b(?:password|passwd|passphrase|secret|token|api[ _-]?key|private[ _-]?key|credentials?)\b",
+                        re.IGNORECASE)
 # an upper-case name ending _KEY, _PASS or _PWD (`OPENAI_KEY`); a bare _KEY may also be a sort or cache key
 # a bold key or separator (`**password:**`) reads as a plain one
 ENV_KEY = (r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD)(?:_(?:PROD|PRODUCTION|DEV|STAGING|STG|TEST|QA|UAT|LIVE"
            r"|SANDBOX|RO|RW|OLD|NEW|PRIMARY|SECONDARY|BACKUP|ADMIN|ROOT|V\d+|\d+))*)")
 SECRET_ASSIGN = re.compile(
-    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b\**[\"']?\s*(=(?!=)|:)\**\s*"
-    r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|\$\([^)\n]*\)"
+    rf"\b(_?{CRED_NAME}|_?auth[_-]?token|{ENV_KEY})\b\**[\"'`]?\s*(=(?!=)|:|is(?=\s)|→|->)\**\s*"
+    r"(?:\"([^\"\n]*)\"|'([^'\n]*)'|`([^`\n]*)`|(<[^<>\n]*>|\[[^\]\n]*\]|\$\{\{[^}\n]*\}\}|\$\{[^}\n]*\}|\$\([^)\n]*\)"
     r"|[^\s\"'`,;)}]*)(?=[\s\"'`,;)}]|$))",
     re.IGNORECASE,
 )
@@ -106,11 +119,11 @@ AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic|authorization\s*:\s*token)|Token)
 # a key that names a credential, not a page or cursor token; its opaque value fails whatever the case
 CRED_KEY = re.compile(r"(?:(?:[a-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[a-z0-9]*(?:password|passwd|secretkey|apikey|secret|accesskey)"
                       rf"|[a-z0-9]+token|secret_key|{SHORT_CRED}"
-                      r"|api[_-]?key|access_key|private_key|credentials?)"
+                      r"|api[_ -]?key|access_key|private_key|credentials?)"
                       r"|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-]?)?token"
                       # any other `<service>_token`; a page or cursor token is skipped by not_cred_token()
                       r"|(?:[a-z0-9]+[_-])+token"
-                      rf"|{ENV_KEY})" + CRED_SUFFIX, re.IGNORECASE)
+                      rf"|{ENV_KEY})" + OPEN_SUFFIX, re.IGNORECASE)
 # values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
 NOT_SECRET = re.compile(r"|\[redacted\]|\*{3,}|…|\.\.\.|none|null|nil|true|false", re.IGNORECASE)
 # an unquoted value alone at the end of a line or code span, shaped like a password (`secret: swordfish`),
@@ -129,7 +142,7 @@ SECRET_REF = re.compile(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{[A-Z_][A-Z0-9_]*(?::?\?[^}\
 CELL_SPLIT = re.compile(r"(?<!\\)\|")
 FENCE = re.compile(r"^\s*(```|~~~)")
 CODE_SPAN = re.compile(r"`[^`]*`")
-REJECTED = re.compile(r"[—–-]\s*rejected\b|\brejected\s+(?:because|as|for|since)\b", re.IGNORECASE)
+REJECTED = re.compile(r"\s[—–-]\s*rejected\b|\brejected\s+(?:because|since)\b", re.IGNORECASE)
 FILE_LINE = re.compile(r"^\s*[-*]\s+(Create|Modify|Delete|Test)\s*:\s*(.*)$")
 FILE_TOKEN = re.compile(r"`([^`\s]+?)(?::[\d,\-]+)?`|([^\s`,(][^\s`,]*?)(?::[\d,\-]+)?(?=[\s,]|$)")
 FILE_SEP = re.compile(r"\s*(?:(?:,|&|\+|\band\b)\s*)*")
@@ -139,6 +152,8 @@ REQUIRES = r"[*_]*requires deployed[*_]*"
 PHASE_NUM = r"\d+(?:\s*[-–]\s*\d+)?"
 PHASE_LIST = re.compile(
     rf"phases?\s+{PHASE_NUM}(?:\s*(?:,\s*(?:and\s+)?|&\s*|and\s+)(?:phases?\s+)?{PHASE_NUM})*", re.IGNORECASE)
+BLOCKS_LIST = re.compile(
+    rf"(?:phases?\s+)?{PHASE_NUM}(?:\s*(?:,\s*(?:and\s+)?|&\s*|and\s+)(?:phases?\s+)?{PHASE_NUM})*", re.IGNORECASE)
 CONSUMES_WORDS = {"none", "nothing", "from", "in", "at", "and", "via", "phase", "phases"}
 # an orchestrator or parallel step named in Start here, with or without '/' and a plugin prefix; a path is not one
 COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner(?:-managed)?|big-next-job|spec-to-test-development"
@@ -364,8 +379,12 @@ def parse_phases(lines: list[str], start: int, end: int) -> list[Phase]:
         elif re.match(r"^[-*]\s+(unchanged|create|modify|delete|test)\s*:", low):
             mode = ""
         if mode == "consumes":
-            for span in CODE_SPAN.findall(raw):
-                cur.consumes.append((i + 1, span.strip("`")))
+            for c in CODE_SPAN.finditer(raw):
+                # `path:line` (`Symbol`): the name the cited line sits in, not another consume
+                if (raw[:c.start()].rstrip().endswith("(") and raw[c.end():].lstrip().startswith(")")
+                        and cur.consumes and CITE.match(cur.consumes[-1][1].strip())):
+                    continue
+                cur.consumes.append((i + 1, c.group(0).strip("`")))
         elif mode == "produces":
             cur.produces_text += raw + "\n"
         g = re.search(r"gated on\s*:(.*)", raw, re.IGNORECASE)
@@ -483,7 +502,9 @@ def span_name(span: str) -> str | None:
     rust = RUST_PATH.match(span, start)
     if rust:
         parts = [x for x in rust.group(0).split("::") if x not in ("crate", "self", "super")]
-        return ".".join(parts[-2:]) or None
+        if not parts:
+            return None
+        return ".".join(parts[-2:]) if len(parts) > 1 and parts[-2][:1].isupper() else parts[-1]
     m = LEAD_NAME.match(span, start)
     return m.group(0).rstrip(".") if m else None
 
@@ -515,6 +536,18 @@ def consume_items(p: Phase):
             yield line, name, cite
 
 
+def consume_paths(p: Phase) -> set[str]:
+    """Files a phase's Consumes import from, cited or not."""
+    out = set()
+    for _, span in p.consumes:
+        c = CITE.match(span.strip())
+        if c:
+            out.add(c.group(1))
+        elif re.fullmatch(r"[\w.-]+(?:/[\w.-]+)+\.\w+", span.strip()):
+            out.add(span.strip())
+    return out
+
+
 def name_pattern(name: str) -> str:
     """A dotted name as text, also written with `::`."""
     return r"(?<!\w)" + r"(?:\.|::)".join(map(re.escape, name.split("."))) + r"(?!\w)"
@@ -525,14 +558,20 @@ def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
     made = produced_names(phases)
     created = {path.split(":")[0] for q in phases for kind, path in q.files if kind == "Create"}
     for p in sorted(phases, key=lambda x: x.n):
+        gone = {f.split(":")[0] for q in phases if q.n <= p.n for k, f in q.files if k == "Delete"}
         for line, name, cite in consume_items(p):
-            if not re.search(name_pattern(name), produced):
+            if not (re.search(name_pattern(name), produced)
+                    or any(name in names for n, names in made.items() if n < p.n)):
                 rep.fail("interfaces", line,
                          f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
                 continue
             if cite and cite.group(1) in created:
                 rep.fail("interfaces", line, f"Phase {p.n} cites `{cite.group(0)}` for `{name}`, but the spec "
                          "Creates that file, so no such line exists at the Base commit")
+                continue
+            if cite and cite.group(1) in gone:
+                rep.fail("interfaces", line, f"Phase {p.n} cites `{cite.group(0)}` for `{name}`, but the spec "
+                         "Deletes that file by then")
                 continue
             if cite:
                 continue
@@ -555,9 +594,13 @@ def produced_names(phases: list[Phase]) -> dict[int, set[str]]:
     out: dict[int, set[str]] = {}
     for q in phases:
         for c in CODE_SPAN.finditer(q.produces_text):
-            name = span_name(c.group(0).strip("`").strip())
+            t = c.group(0).strip("`").strip()
+            name = span_name(t)
             if name:
                 out.setdefault(q.n, set()).add(name)
+                go = re.match(r"func\s+\(\s*\w+\s+\*?([A-Z]\w*)\s*\)\s+(\w+)", t)
+                if go:
+                    out[q.n].add(f"{go.group(1)}.{go.group(2)}")
                 # `def delete(self, key) -> None` on SyncClient makes `SyncClient.delete`
                 on = re.match(r"\s+(?:on|of)\s+`?([A-Z]\w*)`?", q.produces_text[c.end():])
                 if on and "." not in name:
@@ -761,7 +804,7 @@ def check_decisions(lines: list[str], rep: Report) -> None:
         end = next((j for j in range(i + 1, len(lines))
                     if lines[j].startswith(("### ", "## "))), len(lines))
         block = "\n".join(lines[i:end])
-        if not re.search(r"rejected because", block, re.IGNORECASE):
+        if not REJECTED.search(block):
             n = DR_HEAD.match(lines[i]).group(1)
             rep.fail("decisions", i + 1, f"DR-{n} names no rejected alternative")
 
@@ -810,16 +853,26 @@ def check_secrets(lines: list[str], rep: Report) -> None:
         pairs = []
         if raw.lstrip().startswith("|"):  # a table row: a cell that names a credential, then a one-word value
             cells = [c.strip().strip("`*\"' ") for c in CELL_SPLIT.split(raw.strip().strip("|"))]
-            pairs = [(k, ":", False, v, False) for k, v in zip(cells, cells[1:])
-                     if CRED_KEY.fullmatch(k) and re.fullmatch(r"\S+", v)]
+            pairs = [(k, ":", False, v, False, bool(CRED_KEY.fullmatch(k))) for k, v in zip(cells, cells[1:])
+                     if (CRED_KEY.fullmatch(k) or LABEL_CRED.search(k)) and re.fullmatch(r"\S+", v)]
         for m in SECRET_ASSIGN.finditer(raw):
+            key, sep = m.group(1), m.group(2)
             quoted = m.group(3) is not None or m.group(4) is not None
-            review = quoted or m.group(2) == "=" or m.group(1).isupper() or bool(LONE_VALUE.match(raw, m.start(5)))
-            pairs.append((m.group(1), m.group(2), quoted, next(g for g in m.group(3, 4, 5) if g is not None), review))
-        for key, sep, quoted, value, review in pairs:
+            # a backticked value, or `is` / an arrow, reads as prose: only an opaque value fails
+            prose = m.group(5) is not None or sep not in ("=", ":")
+            strict = not prose and bool(CRED_STRICT.fullmatch(key.lstrip("_")) or re.fullmatch(ENV_KEY, key)
+                                        or re.fullmatch(r"_?auth[_-]?token", key, re.IGNORECASE))
+            review = strict and (quoted or sep == "=" or key.isupper() or bool(LONE_VALUE.match(raw, m.start(6))))
+            value = next(g for g in m.group(3, 4, 5, 6) if g is not None)
+            pairs.append((key, ":" if prose else sep, quoted or prose, value, review, strict))
+        for key, sep, quoted, value, review, strict in pairs:
             if NOT_SECRET.fullmatch(value) or (SECRET_REF.fullmatch(value) if quoted else SECRET_REF.match(value)):
                 continue
             if not_cred_token(key.lstrip("_")):
+                continue
+            if not strict:
+                if opaque(value, 12) and not re.search(r"[/:]", value):
+                    rep.fail("secrets", i, f"`{key}` is given a literal value; {fix}")
                 continue
             # a bare *_KEY may name a sort or cache key: only an opaque value with no path or dot fails;
             # a bare *_PASS may name a pass of a job (`FIRST_PASS=2`): only a value with letters and digits fails
@@ -932,10 +985,11 @@ def check_questions(lines, oq, phases, rep: Report) -> set[str]:
         b = Q_BLOCKS.search(block)
         said = re.sub(r"(\d)\s*(?:—|–|-|\bthrough\b|\bthru\b|\bto\b)\s*(?:phases?\s+)?(\d)", r"\1-\2",
                       b.group(1) if b else "", flags=re.IGNORECASE)
-        # the phase list comes before any '(<requirement it holds up>)'
-        if re.search(r"\bonwards?\b|\blater\b|\bbeyond\b|\bafter\b|\bsubsequent\b|\bfollowing\b|\bremaining\b"
-                     r"|\bevery phase\b|\ball phases\b|\d\s*\+", said.split("(")[0], re.IGNORECASE):
-            rep.fail("waiver", i + 1, f"waived {q} blocks an open-ended range; name every phase it blocks")
+        # the phase list, and nothing else, comes before any '(<requirement it holds up>)'
+        head = re.sub(r"[*_`]", "", said.split("(")[0]).strip().rstrip(".;:,—– ").strip()
+        if head and not BLOCKS_LIST.fullmatch(head):
+            rep.fail("waiver", i + 1, f"waived {q} blocks an open-ended range or extra words; write 'blocks: "
+                     "Phase <n>[, Phase <m>] (<requirement it holds up>)' naming every phase it blocks")
         named = {n for seg in PHASE_LIST.findall(said)
                  for a, z in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", seg) for n in range(int(a), int(z or a) + 1)}
         if not named:
@@ -1056,10 +1110,7 @@ def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> 
     else:
         placed: dict[int, int] = {}
         wave_of: dict[int, int] = {}
-        parallel: set[int] = set()
         for k, (line, cells) in enumerate(waves):
-            if len(cells) > 2 and re.search(r"parallel|worktree", cells[2], re.IGNORECASE):
-                parallel.add((wave_numbers(cells[0]) or [k + 1])[0])
             for n in wave_numbers(cells[1] if len(cells) > 1 else ""):
                 if n in placed:
                     rep.fail("build-plan", line, f"Phase {n} sits in two waves")
@@ -1085,12 +1136,12 @@ def check_build_plan(lines, bp, phases, edges, gated: set[int], rep: Report) -> 
                 if first != p.n:
                     rep.fail("build-plan", placed[p.n],
                              f"Phases {first} and {p.n} both change `{path}` in wave {wave_of[p.n]}")
-            for cp in sorted({c.group(1) for _, _, c in consume_items(p) if c}):
+            for cp in sorted(consume_paths(p)):
                 for q in sorted(phases, key=lambda x: x.n):
-                    if (q.n != p.n and wave_of.get(q.n) == wave_of[p.n] in parallel
+                    if (q.n != p.n and wave_of.get(q.n) == wave_of[p.n]
                             and any(k in ("Modify", "Delete") and f.split(":")[0] == cp for k, f in q.files)):
                         rep.fail("build-plan", placed[p.n], f"Phase {p.n} uses today's `{cp}`, which Phase {q.n} "
-                                 f"changes in the same parallel wave; put Phase {q.n} in a later wave")
+                                 f"changes in the same wave; put Phase {q.n} in a later wave")
             for d in sorted(p.requires):
                 if d not in wave_of:
                     rep.fail("build-plan", placed[p.n], f"Phase {p.n} requires Phase {d} deployed, "

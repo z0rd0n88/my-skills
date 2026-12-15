@@ -1640,6 +1640,111 @@ class RoundSeven(unittest.TestCase):
         self.no_fail(GOOD.replace("- **Base commit** — `1a2b3c4`", "- **Base commit SHA:** `1a2b3c4`"))
 
 
+class RoundEight(unittest.TestCase):
+    """Round-8 HIGH findings: each test failed before its fix."""
+
+    OUTLINE = RoundSix.OUTLINE
+    PHASE_3 = Breaks.PHASE_3
+    three_phases = Breaks.three_phases
+    assertFails = RoundSix.assertFails
+    with_line = RoundSix.with_line
+    no_fail = RoundSeven.no_fail
+
+    def cite_3(self, consumes, runs_as="parallel, one worktree each"):
+        """three_phases with Phase 3 consuming `consumes`; Phase 2 Modifies src/sync/index.py."""
+        return (self.three_phases(waves=f"| 2 | 2, 3 | {runs_as} | both consume only wave 1 |\n")
+                .replace("| L-1 | Assumption | Notes live in `notes/` |",
+                         "| L-1 | Assumption | `load_index` reads `notes/` |")
+                .replace("Consumes: `SyncClient.put`\n  - Produces: none", f"Consumes: {consumes}\n  - Produces: none"))
+
+    # the template's `path:line` (`Symbol`) annotation is not a second consume
+    def test_symbol_after_a_cite_is_not_a_consume(self):
+        text = RoundSix.consumes_1(RoundSix, "`diff(old: Manifest, new: Manifest) -> list[str]` from "
+                                   "`src/sync/index.py:52` (`Index`)")
+        self.no_fail(text, "interfaces")
+
+    # a credential after a prose label, in backticks, or in a labeled table row
+    def test_labeled_credentials_fail(self):
+        for extra in ("Staging DB password: `Xk29fLq83Zp1`", "API key: `3f9a1c7e2b8d4f60a5c9e1b7`",
+                      "The prod DB password is `s3cr3tPassw0rd99`.", "Prod API key is Xk9mPq2vL8nR4tY7 (from the vault).",
+                      "`DB_PASSWORD` → `s3cr3tPassw0rd99`", "OAuth client secret is `GOCSPX-1a2B3c4D5e6F7g8H9i0J`",
+                      "Webhook: `whsec_5f3K9aQ2Lm8Zp1Xc7Vb4Nn6Rt0Yu`", "Vault: `hvs.CAESIJk2l8mN3pQ7rS1tU9vW4xY6zA0bC5dE`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+        for row in ("| Prod DB password | `s3cr3tPassw0rd99` |", "| **DB password** | s3cr3tPassw0rd99 |"):
+            with self.subTest(row=row):
+                self.assertFails(GOOD.replace("## 6. Decision Records", f"| Setting | Value |\n|---|---|\n{row}\n\n"
+                                              "## 6. Decision Records"), "secrets")
+
+    def test_labels_with_plain_values_pass(self):
+        for extra in ("API key: `OPENAI_API_KEY`", "The password is required.", "Token: `pageToken` from the list call",
+                      "The token is valid for 1 hour.", "`SECRET_KEY` → `settings.py`", "`TOKEN_ENDPOINT=https://auth.example.com/token`",
+                      "`PASSWORD_POLICY=strict`"):
+            with self.subTest(extra=extra):
+                self.no_fail(self.with_line(extra), "secrets")
+
+    # any suffix after the credential word, but not a setting's
+    def test_open_suffixes_fail(self):
+        for extra in ("`DB_PASSWORD_EU=Xk29fLq83Zp1`", "`AUTH_TOKEN_EU=Xk29fLq83Zp1`", "`SECRET_KEY_BASE=8f3a9c2e7b1d4f60a5c9`",
+                      "`ENCRYPTION_KEY_B64=Xk29fLq83Zp1Ab=`", "`dbPasswordEu: Xk29fLq83Zp1`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    # 'blocks:' lists phases and nothing else before its parentheses
+    def test_blocks_with_extra_words_fails(self):
+        for blocks in ("Phase 2 and the rest", "Phase 2 and the phases that follow", "Phase 2 and on",
+                       "Phase 2, and the export phase"):
+            with self.subTest(blocks=blocks):
+                self.assertFails(gate_phase_2(GOOD).replace("blocks: Phase 2", f"blocks: {blocks}"),
+                                 "waiver", "open-ended")
+
+    def test_blocks_plain_forms_pass(self):
+        for blocks in ("Phase 2", "**Phase 2**", "Phase 2.", "Phase 2 (FR-1: uploads)"):
+            with self.subTest(blocks=blocks):
+                self.no_fail(gate_phase_2(GOOD).replace("blocks: Phase 2", f"blocks: {blocks}"))
+
+    # every wave of two or more phases runs them at once
+    def test_cite_check_covers_any_wave_wording(self):
+        for runs_as in ("separate sessions via `remote-session-orchestration`", "two sessions at once"):
+            with self.subTest(runs_as=runs_as):
+                self.assertFails(self.cite_3("`load_index` from `src/sync/index.py:40`", runs_as),
+                                 "build-plan", "src/sync/index.py")
+
+    def test_import_path_changed_in_the_same_wave_fails(self):
+        self.assertFails(self.cite_3("`load_index` from `src/sync/index.py`"), "build-plan", "src/sync/index.py")
+
+    # a cite into a file the spec deletes first
+    def test_cite_into_a_deleted_file_fails(self):
+        text = self.cite_3("`load_index` from `src/sync/index.py:40`",
+                           ).replace("  - Modify: `src/sync/index.py:40-95` — diffing", "  - Delete: `src/sync/index.py`")
+        text = text.replace("| `src/sync/index.py:40-95` | Modify |", "| `src/sync/index.py` | Delete |")
+        self.assertFails(text, "interfaces", "Deletes")
+
+    # smaller forms
+    def test_decision_rejected_since_passes(self):
+        self.no_fail(GOOD.replace("GCS — rejected because", "GCS — rejected since"), "decisions")
+
+    def test_rejected_at_runtime_still_defines(self):
+        text = (GOOD.replace("| L-1 | Assumption | Notes live in `notes/` |",
+                             "| L-1 | Assumption | `Store.put` returns 409 when a write is rejected as stale |")
+                .replace("  - Consumes: none\n", "  - Consumes: `Store.put` from `src/store.py:12`\n", 1))
+        self.no_fail(text, "interfaces")
+
+    def test_more_question_forms_outside_open_questions_fail(self):
+        for item in ("Q-3. Which bucket region?", "Q-3) Which bucket region?", "- (Q-3) Which bucket region?"):
+            with self.subTest(item=item):
+                text = GOOD.replace("## 9. Testing & Validation", f"## 8. Risks\n{item}\n\n## 9. Testing & Validation")
+                self.assertFails(text, "open-questions", "Q-3")
+
+    def test_rust_module_paths_and_go_receivers(self):
+        rust = (GOOD.replace("`SyncClient.put(key: str, body: bytes) -> ETag`", "`pub struct SyncClient` with `put`")
+                .replace("  - Consumes: `SyncClient.put`", "  - Consumes: `crate::sync::SyncClient` from `src/sync/client.rs`"))
+        self.no_fail(rust, "interfaces")
+        go = (GOOD.replace("`SyncClient.put(key: str, body: bytes) -> ETag`", "`func (c *SyncClient) Put(key string) error`")
+              .replace("  - Consumes: `SyncClient.put`", "  - Consumes: `SyncClient.Put` from `sync/client.go`"))
+        self.no_fail(go, "interfaces")
+
+
 class ChangeSpec(unittest.TestCase):
     def test_root_cause_must_reach_a_criterion(self):
         text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n"
