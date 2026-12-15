@@ -338,9 +338,9 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
   Each is a decision deferred to someone who cannot ask you.
 - *(script, partly: backticked `Consumes` names)* **Name and type
   consistency.** Every symbol a later phase `Consumes` matches what an earlier
-  phase `Produces`, exactly. A function defined as
-  `clear_layers()` in Phase 3 and called as `clearFullLayers()` in Phase 7 is a
-  bug you shipped in the spec.
+  phase `Produces`, exactly. A function defined as `clear_layers()` in Phase 3 and called as
+  `clearFullLayers()` in Phase 7 is a bug you shipped in the spec. Consuming what only a later
+  phase produces fails; for today's code a later phase reworks, cite its `path:line` there.
 - **Nothing referenced but undefined.** Every type, function, and config key
   named in a phase appears in the file manifest or an earlier phase's
   `Produces`.
@@ -385,6 +385,8 @@ give each `REVIEW` line a disposition. Check the unmarked bullets by reading.
 - Every dependency carries a version you verified.
 - *(script)* **Open Questions is empty** — see "Unanswered questions block the
   handoff" above.
+- *(script)* One Implementation Plan, Open Questions and Build Plan section each, holding every
+  `### Phase <n>` (each number once), `- Q-<n>:`, Waves, Routing and Start here; nothing else is read.
 
 ### Phase 4b — Adversarial read
 

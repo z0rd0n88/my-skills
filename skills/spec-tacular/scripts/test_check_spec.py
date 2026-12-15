@@ -1322,6 +1322,98 @@ class Breaks(unittest.TestCase):
             run("# Notes\n\nnothing here\n")
 
 
+class RoundFive(unittest.TestCase):
+    """Round-5 HIGH findings: each test failed before its fix."""
+
+    OUTLINE = "- Outline: sync local notes to S3."
+
+    def assertFails(self, text, check, needle=""):
+        rep = run(text)
+        hits = [i for i in kinds(rep, check) if i[0] == "FAIL" and needle in i[3]]
+        self.assertTrue(hits, f"expected FAIL {check} {needle!r}\n{rep.render()}")
+
+    def with_line(self, extra):
+        return GOOD.replace(self.OUTLINE, f"{self.OUTLINE}\n- {extra}")
+
+    # PM-1: a range after 'blocks:' covers every phase in it
+    def test_blocks_range_checks_each_phase(self):
+        text = gate_phase_2(GOOD).replace("blocks: Phase 2", "blocks: Phases 0-2")
+        self.assertFails(text, "waiver", "Q-1 blocks Phase 1")
+
+    # PM-2: a phase number used twice, and a criterion id reused across phases
+    def test_phase_number_twice_fails(self):
+        text = (GOOD.replace("### Phase 2 — Diff", "### Phase 1 — Diff")
+                .replace("  - AC-2.1:", "  - AC-1.3:").replace("| FR-2 | AC-2.1 |", "| FR-2 | AC-1.3 |")
+                .replace("- Depends on: Phase 1\n", "- Depends on: none\n"))
+        self.assertFails(text, "phase-shape", "Phase 1 defined twice")
+
+    def test_criterion_id_reused_across_phases_fails(self):
+        text = (GOOD.replace("### Phase 2 — Diff", "### Phase 1 — Diff")
+                .replace("  - AC-2.1:", "  - AC-1.1:").replace("| FR-2 | AC-2.1 |", "| FR-2 | AC-1.1 |"))
+        self.assertFails(text, "criteria", "AC-1.1 defined twice")
+
+    # INV-1: consuming what only a later phase produces
+    def test_consumes_from_a_later_phase_fails(self):
+        text = (GOOD.replace("## 6. Decision Records",
+                             "- Interfaces & contracts: `diff(old: Manifest, new: Manifest) -> list[str]`\n\n"
+                             "## 6. Decision Records")
+                .replace("  - Consumes: none\n", "  - Consumes: `diff`\n", 1))
+        self.assertFails(text, "interfaces", "Phase 1 consumes `diff`, which only a later phase")
+
+    def test_consumes_cited_existing_symbol_a_later_phase_reworks_passes(self):
+        text = (GOOD.replace("## 6. Decision Records",
+                             "- Interfaces & contracts: `diff(old: Manifest, new: Manifest) -> list[str]`\n\n"
+                             "## 6. Decision Records")
+                .replace("  - Consumes: none\n", "  - Consumes: `diff` from `src/sync/index.py:40`\n", 1))
+        self.assertFalse(kinds(run(text), "interfaces"), run(text).render())
+
+    def test_consumes_existing_code_still_passes(self):
+        text = GOOD.replace("  - Consumes: none\n", "  - Consumes: `load_notes` from `src/store.py:12`\n", 1).replace(
+            "| L-1 | Assumption | Notes live in `notes/` |", "| L-1 | Assumption | `load_notes` reads `notes/` |")
+        self.assertFalse(kinds(run(text), "interfaces"), run(text).render())
+
+    # INV-2: a second section, or items outside the right section, are not skipped
+    def test_question_outside_open_questions_fails(self):
+        text = GOOD.replace("## 11. Build Plan", "## 10b. Open Questions from the adversarial read\n"
+                            "- Q-2: Which AWS region holds the bucket? — blocks: Phase 1\n\n## 11. Build Plan")
+        self.assertFails(text, "open-questions", "Q-2")
+
+    def test_question_item_in_another_section_fails(self):
+        text = GOOD.replace("## 9. Testing & Validation",
+                            "## 8. Risks\n- Q-2: Which AWS region? — blocks: Phase 1\n\n## 9. Testing & Validation")
+        self.assertFails(text, "open-questions", "Q-2")
+
+    def test_phase_outside_implementation_plan_fails(self):
+        text = GOOD.replace("## 9. Testing & Validation", "## 8. Implementation Plan — part 2\n\n"
+                            "### Phase 3 — Extra\n- Outcome: more.\n\n## 9. Testing & Validation")
+        self.assertFails(text, "phase-shape", "Phase 3")
+
+    def test_renamed_build_plan_with_start_here_fails(self):
+        text = gate_phase_2(GOOD).replace("## 11. Build Plan", "## 11. Waves & routing").replace(
+            PARTIAL_START, "`/baton-runner` over §7.")
+        self.assertFails(text, "build-plan", "Build Plan")
+
+    # INV-3 and the handover lead: secret shapes the scan missed
+    def test_round_five_secret_shapes_fail(self):
+        for extra in ("probe 2026-12-01: GET https://api.telegram.org/bot7123456789:" + "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/getMe -> 200",
+                      "`bot_token: 7123456789:" + "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw`",
+                      "`https://discord.com/api/webhooks/1187654321098765432/" + "kX9vQ2mZ7vL4pR8tY1wE3uI6oA5sD0fG`",
+                      "\n```\n-----BEGIN PGP PRIVATE " + "KEY BLOCK-----\nlQOYBF...\n```",
+                      "`PGPASSWORD=" + "hunter2abc99`", "`DBPASSWORD=" + "hunter2abc99`",
+                      "`SECRETKEY=" + "hunter2abc99`", "`pgpassword: " + "Zq8vX1nM4kP7tR2w`",
+                      "`slack_bot_token = \"" + "9f8e7d6c5b4a39281706f5e4d3c2b1aA\"`",
+                      "`hf_token: hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz012345`"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_round_five_near_misses_pass(self):
+        for extra in ("`next_page_token: " + "CgAQ9f8e7d6c5bA1`", "`PGPASSWORD=$PGPASSWORD psql`",
+                      "`passwordless: true`", "`pgpassword: [redacted]`", "`hashedPassword: \"$2b$12$abcdEFGH1234\"`"):
+            with self.subTest(extra=extra):
+                self.assertFalse([i for i in kinds(run(self.with_line(extra)), "secrets") if i[0] == "FAIL"],
+                                 run(self.with_line(extra)).render())
+
+
 class ChangeSpec(unittest.TestCase):
     def test_root_cause_must_reach_a_criterion(self):
         text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n"

@@ -56,9 +56,8 @@ FACT_BASIS = re.compile(
     re.IGNORECASE,
 )
 Q_BLOCKS = re.compile(r"\bblocks\b[*_]*\s*:(.*)", re.IGNORECASE)
-PHASE_LIST = re.compile(r"\bPhases?\s+(\d+(?:\s*(?:,|&|and)\s*\d+)*)", re.IGNORECASE)
 SECRET_SHAPES = [
-    ("private key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
+    ("private key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),
     ("AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}|\bgithub_pat_\w{22,}")),
     ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
@@ -70,9 +69,12 @@ SECRET_SHAPES = [
     ("Azure account key", re.compile(r"\b(?:Account|SharedAccess)Key=[A-Za-z0-9+/]{20,}")),
     ("Slack webhook", re.compile(r"\bhooks\.slack\.com/services/T\w+/B\w+/\w{16,}")),
     ("SendGrid key", re.compile(r"\bSG\.[\w-]{16,}\.[\w-]{16,}")),
+    ("Telegram bot token", re.compile(r"(?<![\w])(?:bot)?\d{8,10}:AA[\w-]{30,}")),
+    ("Discord webhook", re.compile(r"\bdiscord(?:app)?\.com/api/webhooks/\d+/[\w-]{20,}")),
+    ("Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
 ]
-CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|token|access_key|private_key"
-             r"|credentials?)")
+CRED_NAME = (r"(?:[A-Za-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[A-Za-z0-9]*(?:password|passwd|secretkey|apikey)|secret|secret_key"
+             r"|api[_-]?key|token|access_key|private_key|credentials?)")
 # an upper-case name ending _KEY, _PASS or _PWD (`OPENAI_KEY`); a bare _KEY may also be a sort or cache key
 # a bold key or separator (`**password:**`) reads as a plain one
 ENV_KEY = r"(?-i:[A-Z0-9]+(?:_[A-Z0-9]+)*_(?:KEY|PASS|PWD))"
@@ -91,8 +93,12 @@ URL_QUERY_CRED = re.compile(
     r"|api[_-]?key|password|passwd|pwd|client_secret|secret)=([A-Za-z0-9%+/=_.~-]{12,})", re.IGNORECASE)
 AUTH_SCHEME = re.compile(r"\b((?i:bearer|basic|authorization\s*:\s*token)|Token)\s+([A-Za-z0-9._~+/-]{16,}=*)")
 # a key that names a credential, not a page or cursor token; its opaque value fails whatever the case
-CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:password|passwd|secret|secret_key|api[_-]?key|access_key|private_key"
-                      r"|credentials?)|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-]?)?token"
+CRED_KEY = re.compile(r"(?:[a-z0-9]+[_-])*(?:(?!hash(?:ed)?pass)[a-z0-9]*(?:password|passwd|secretkey|apikey)|secret|secret_key"
+                      r"|api[_-]?key|access_key|private_key|credentials?)"
+                      r"|(?:(?:x[_-])?(?:access|auth|refresh|id|bearer|api|session|oauth)[_-]?)?token"
+                      # any other `<service>_token`, but not a page or cursor token
+                      r"|(?!(?:[a-z0-9]+[_-])*(?:page|cursor|next|prev|continuation|pagination|resume|sync)[_-]token)"
+                      r"(?:[a-z0-9]+[_-])+token"
                       rf"|{ENV_KEY}", re.IGNORECASE)
 # values that are not a secret: empty, the redaction mark, a mask, an env var or config lookup
 NOT_SECRET = re.compile(r"|\[redacted\]|\*{3,}|…|\.\.\.|none|null|nil|true|false", re.IGNORECASE)
@@ -390,6 +396,13 @@ def prose_lines(p: Phase) -> list[tuple[int, str]]:
 def check_phases(phases: list[Phase], change: bool, rep: Report) -> None:
     files_label = "Changes" if change else "Files"
     known = {p.n for p in phases}
+    first: dict[int, int] = {}
+    for p in phases:
+        if p.n in first:
+            rep.fail("phase-shape", p.start, f"Phase {p.n} defined twice (first at line {first[p.n]}); "
+                     "give each phase its own number")
+        first.setdefault(p.n, p.start)
+    seen: set[str] = set()
     for p in phases:
         for line, name, value in p.bad_refs:
             rep.fail("phase-shape", line, f"Phase {p.n} '{name}: {value}'; write 'none', or "
@@ -426,7 +439,6 @@ def check_phases(phases: list[Phase], change: bool, rep: Report) -> None:
         nfiles = len({path for _, path in p.files})
         if nfiles > MAX_FILES:
             rep.fail("sizing", p.start, f"Phase {p.n} touches {nfiles} files (max ~{MAX_FILES}); split it")
-        seen = set()
         for line, ac, gate, num in p.acs:
             if num != p.n:
                 rep.fail("criteria", line, f"{ac} sits under Phase {p.n}")
@@ -468,13 +480,38 @@ def consumed_names(span: str) -> list[str]:
 
 def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
     produced = preamble
+    made = produced_names(phases)
     for p in sorted(phases, key=lambda x: x.n):
+        # a Consumes line that cites `path:line` uses the code as it is at the Base commit
+        cited = {line for line, span in p.consumes if re.search(r"\.\w+:\d+", span)}
         for line, span in p.consumes:
             for name in consumed_names(span):
                 if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", produced):
                     rep.fail("interfaces", line,
                              f"Phase {p.n} consumes `{name}`, which no earlier Produces or §0–§6 defines")
+                    continue
+                if line in cited:
+                    continue
+                later = sorted(n for n, names in made.items() if n > p.n and name_hits(name, names))
+                if later and not any(name_hits(name, names) for n, names in made.items() if n < p.n):
+                    rep.fail("interfaces", line, f"Phase {p.n} consumes `{name}`, which only a later phase "
+                             f"(Phase {later[0]}) Produces; reorder the phases, or name the existing symbol's "
+                             "own path:line if the phase uses the code as it is today")
         produced += p.produces_text
+
+
+def produced_names(phases: list[Phase]) -> dict[int, set[str]]:
+    """The names each phase's Produces spans start with."""
+    out: dict[int, set[str]] = {}
+    for q in phases:
+        out.setdefault(q.n, set()).update(m.group(0).rstrip(".") for t in CODE_SPAN.findall(q.produces_text)
+                                          for m in [lead_name(t.strip("`"))] if m)
+    return out
+
+
+def name_hits(name: str, names: set[str]) -> bool:
+    """A consumed name matches a produced one in full, or as a dotted prefix either way."""
+    return any(m == name or m.startswith(name + ".") or name.startswith(m + ".") for m in names)
 
 
 def phase_edges(phases: list[Phase]) -> dict[int, set[int]]:
@@ -821,7 +858,8 @@ def check_questions(lines, oq, phases, rep: Report) -> set[str]:
         if not any(q in p.gated_on for p in phases):
             rep.fail("waiver", i + 1, f"waived {q} gates no phase (add 'Gated on: {q}')")
         b = Q_BLOCKS.search(block)
-        named = {int(n) for seg in PHASE_LIST.findall(b.group(1) if b else "") for n in re.findall(r"\d+", seg)}
+        named = {n for seg in PHASE_LIST.findall(b.group(1) if b else "")
+                 for a, z in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", seg) for n in range(int(a), int(z or a) + 1)}
         if not named:
             rep.fail("waiver", i + 1, f"waived {q} names no phase after 'blocks:'; write 'blocks: Phase <n>'")
         for n in sorted(named):
@@ -1059,9 +1097,40 @@ def check(path: Path) -> Report:
     check_secrets(lines, rep)
     edges = phase_edges(phases)
     gated = check_gating(phases, edges, rep)
-    check_questions(lines, find(secs, "open questions"), phases, rep)
-    check_build_plan(lines, find(secs, "build plan"), phases, edges, gated, rep)
+    oq, bp = find(secs, "open questions"), find(secs, "build plan")
+    check_placement(lines, secs, impl, oq, bp, rep)
+    check_questions(lines, oq, phases, rep)
+    check_build_plan(lines, bp, phases, edges, gated, rep)
     return rep
+
+
+def check_placement(lines, secs, impl, oq, bp, rep: Report) -> None:
+    """The checks read one section each; a second copy, or an item outside it, would go unread."""
+    for words in (("implementation plan",), ("open questions",), ("build plan",)):
+        hits = [s for title, s, _ in secs if all(w in title.lower() for w in words)]
+        for s in hits[1:]:
+            rep.fail("sections", s + 1, f"a second '{words[0].title()}' section; keep one, and put "
+                     "everything it holds in the first")
+    inside = lambda sec, i: sec is not None and sec[0] <= i < sec[1]
+    in_fence = False
+    for i, raw in enumerate(lines):
+        if FENCE.match(raw):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        q = Q_DEF.match(raw)
+        if q and not inside(oq, i):
+            rep.fail("open-questions", i + 1, f"{q.group(1)} sits outside the Open Questions section; "
+                     "every question goes there, where the handoff gate reads it")
+        m = PHASE.match(raw)
+        if m and not inside(impl, i):
+            rep.fail("phase-shape", i + 1, f"Phase {m.group(1)} sits outside the Implementation Plan; "
+                     "every phase goes there, where the checks read it")
+        h = re.match(r"^###\s+(Waves|Routing|Start here)\b", raw, re.IGNORECASE)
+        if h and not inside(bp, i):
+            rep.fail("build-plan", i + 1, f"'{h.group(1)}' sits outside a section titled 'Build Plan'; "
+                     "title that section '## 11. Build Plan' so its checks run")
 
 
 def main(argv: list[str]) -> int:
