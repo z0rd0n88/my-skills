@@ -1745,6 +1745,79 @@ class RoundEight(unittest.TestCase):
         self.no_fail(go, "interfaces")
 
 
+class RoundNine(unittest.TestCase):
+    """Round-9 HIGH findings: each test failed before its fix."""
+
+    OUTLINE = RoundSix.OUTLINE
+    PHASE_3 = Breaks.PHASE_3
+    three_phases = Breaks.three_phases
+    assertFails = RoundSix.assertFails
+    with_line = RoundSix.with_line
+    no_fail = RoundSeven.no_fail
+    cite_3 = RoundEight.cite_3
+
+    def diff_types(self, consumes):
+        """Phase 2 Creates `src/sync/diff.py` and returns `DiffResult`; Phase 3, in the same wave, consumes `consumes`."""
+        return (self.three_phases()
+                .replace("  - Produces: `Index.put(note: Note) -> None`",
+                         "  - Produces: `diff(old: Manifest, new: Manifest) -> DiffResult` in `src/sync/diff.py`")
+                .replace("  - Modify: `src/sync/index.py:40-95` — diffing",
+                         "  - Modify: `src/sync/index.py:40-95` — diffing\n  - Create: `src/sync/diff.py` — diff types")
+                .replace("| `src/sync/export.py` | Create | export |\n",
+                         "| `src/sync/export.py` | Create | export |\n| `src/sync/diff.py` | Create | diff types |\n")
+                .replace("Consumes: `SyncClient.put`\n  - Produces: none", f"Consumes: {consumes}\n  - Produces: none"))
+
+    # a type that only a Produces signature returns still links the phases
+    def test_returned_type_links_phases(self):
+        for consumes in ("`DiffResult` from `src/sync/diff.py`", "`DiffResult`", "`from src.sync.diff import DiffResult`"):
+            with self.subTest(consumes=consumes):
+                self.assertFails(self.diff_types(consumes), "build-plan", "builds on Phase 2")
+
+    # `path:line` (`Symbol`) cites today's code for that symbol, never for the span before it
+    def test_annotated_cite_does_not_cover_the_name_before_it(self):
+        text = (self.three_phases(waves="| 2 | 2 | one session | consumes 1 |\n| 3 | 3 | one session | export |\n")
+                .replace("  - Produces: none\n", "  - Produces: `Exporter.run() -> None`\n")
+                .replace("| L-1 | Assumption | Notes live in `notes/` |",
+                         "| L-1 | Assumption | `Exporter.run` exports `notes/`; `NoteStore` reads them |")
+                .replace("  - Consumes: `SyncClient.put`\n  - Produces: `Index.put",
+                         "  - Consumes: `SyncClient.put`, `Exporter.run`, `src/store.py:12` (`NoteStore`)\n"
+                         "  - Produces: `Index.put"))
+        self.assertFails(text, "interfaces", "Phase 2 consumes `Exporter.run`, which only a later phase")
+
+    # a credential name keeps its strict check whatever the quoting; a path-shaped value is no exemption
+    def test_slashed_secrets_fail(self):
+        for extra in ("AWS_SECRET_ACCESS_KEY: `wJalrXUtnFEMI/K7MDENG/bPxRfiCY3XAMPLEK2Y`",
+                      "JWT_SECRET: `q8XkTz7PmWvRn3LsYb/HcJdFgA+9tQ2pVw==`",
+                      "The AWS secret access key is `wJalrXUtnFEMI/K7MDENG/bPxRfiCY3XAMPLEK2Y`."):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+        self.assertFails(GOOD.replace("## 6. Decision Records", "| Setting | Value |\n|---|---|\n"
+                                      "| JWT signing secret | `q8XkTz7PmWvRn3LsYb/HcJdFgA+9tQ2pVw==` |\n\n"
+                                      "## 6. Decision Records"), "secrets")
+
+    # a dash, or a few words, between the credential word and its value
+    def test_dash_and_worded_labels_fail(self):
+        for extra in ("`STRIPE_SECRET_KEY` — `q8XkTz7PmWvRn3LsYb`", "**Staging API key** — `q8XkTz7PmWvRn3LsYb`",
+                      "Password (prod): `q8XkTz7PmWvRn3LsYb`", "API key for staging: `q8XkTz7PmWvRn3LsYb`",
+                      "tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t"):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    def test_setting_values_pass(self):
+        for extra in ("Secret name: `prod-db-2026-v3`", "Token issuer — `auth-svc-2026-v2`",
+                      "API key for staging: `OPENAI_API_KEY`", "`JWT_TOKEN_ISSUER=auth-svc-2026-v2`",
+                      "`TOKEN_AUDIENCE: billing-api-2026-v1`", "`SECRET_LABEL=prod-db-2026-v3`",
+                      "Password (prod): kept at `vault:kv/prod/db`", "The secret lives at `secret/data/prod2/db3`."):
+            with self.subTest(extra=extra):
+                self.no_fail(self.with_line(extra), "secrets")
+
+    # an import or node form of a file the other phase changes in the same wave
+    def test_same_wave_import_forms_fail(self):
+        for consumes in ("`from src.sync.index import load_index`", "`src/sync/index.py::load_index`"):
+            with self.subTest(consumes=consumes):
+                self.assertFails(self.cite_3(consumes), "build-plan", "same wave")
+
+
 class ChangeSpec(unittest.TestCase):
     def test_root_cause_must_reach_a_criterion(self):
         text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n"

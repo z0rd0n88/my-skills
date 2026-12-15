@@ -276,7 +276,7 @@ implementer makes without you, in fresh context, at build time:
 
 Then the traceability matrix:
 
-| D`<n>` / FR / NFR | Criterion | Check | Test |
+| D / FR / NFR | Criterion | Check | Test |
 |---|---|---|---|
 | D1 | AC-2.1 | classifier returns within 2 s under a held lock | `tests/test_hook.py::test_no_deadlock` |
 
