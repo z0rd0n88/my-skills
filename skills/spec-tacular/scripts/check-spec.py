@@ -636,9 +636,16 @@ def check_interfaces(phases: list[Phase], preamble: str, rep: Report) -> None:
         produced += p.produces_text
 
 
+def cited_today(name: str, preamble: str) -> bool:
+    """§0–§6 names `name` on a line that cites today's code (`path:line`): an existing type, not a new one."""
+    return any(re.search(name_pattern(name), l) and re.search(r"[\w.-]+\.\w+:\d+", l)
+               for l in preamble.splitlines())
+
+
 def produced_names(phases: list[Phase], preamble: str = "") -> dict[int, set[str]]:
     """The names each phase's Produces spans start with; a `path::name` span gives its name. A type a
-    signature returns is that phase's too, unless §0–§6 or another phase's Produces names it."""
+    signature returns is that phase's too, unless §0–§6 cites it in today's code, the signature
+    also takes it, or another phase's Produces names it."""
     out: dict[int, set[str]] = {}
     leads = {q.n: {span_name(c.group(0).strip("`").strip()) for c in CODE_SPAN.finditer(q.produces_text)}
              for q in phases}
@@ -659,7 +666,9 @@ def produced_names(phases: list[Phase], preamble: str = "") -> dict[int, set[str
             if ret:
                 out.setdefault(q.n, set()).update(
                     x for x in re.findall(r"\b[A-Z]\w*", ret.group(1))
-                    if x not in WRAPPER_TYPES and not re.search(name_pattern(x), preamble)
+                    if x not in WRAPPER_TYPES and not cited_today(x, preamble)
+                    # a type the signature also takes (`diff(old: Manifest) -> Manifest`) exists already
+                    and not re.search(name_pattern(x), t[: ret.start()])
                     and not any(x in names for n, names in leads.items() if n != q.n))
         out.setdefault(q.n, set())
     return out
@@ -886,6 +895,12 @@ def opaque(value: str, size: int, loose: bool = False) -> bool:
         re.search(r"\d", value) and re.search(r"[a-z]", value) and re.search(r"[A-Z]", value)))
 
 
+def worded(value: str) -> bool:
+    """A value in words (`argon2id m=65536 t=3 p=4`), none of whose words is shaped like a credential."""
+    return bool(re.search(r"\s", value.strip())) and not any(
+        opaque(w, 12) for w in re.split(r"[\s,;()\"'`]+", value))
+
+
 def pathy(value: str) -> bool:
     """A URL, or a lower-case path or reference (`secret/data/prod/db`), not base64 that holds a `/`."""
     if not re.search(r"[/:]", value) or any(opaque(x, 12) for x in re.split(r"[/:@]", value)):
@@ -950,7 +965,7 @@ def check_secrets(lines: list[str], rep: Report) -> None:
             if not_cred_token(key.lstrip("_")):
                 continue
             # in prose, or after a looser name, a lower-case path or a URL is a place, not a value
-            if ((pathy(value) or re.search(r"\s", value.strip()))
+            if ((pathy(value) or worded(value))
                     and (not strict or (quoted and sep == ":" and not review))):
                 continue
             if not strict:

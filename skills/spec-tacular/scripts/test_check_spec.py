@@ -1871,6 +1871,31 @@ class RoundTen(unittest.TestCase):
                 self.no_fail(self.with_line(extra), "secrets")
 
 
+class RoundEleven(unittest.TestCase):
+    """The two round-10 regressions round 11 found: each test failed before its fix."""
+
+    OUTLINE = RoundSix.OUTLINE
+    PHASE_3 = Breaks.PHASE_3
+    three_phases = Breaks.three_phases
+    assertFails = RoundSix.assertFails
+    with_line = RoundSix.with_line
+    diff_types = RoundNine.diff_types
+
+    # a value with a space in it is still a credential when a part of it looks like one
+    def test_spaced_secrets_fail(self):
+        for extra in ("Staging password: `Xk9pL2mQ7vR4 tW8zQ3nB5yH1`", "DB_PASSWORD → `Xk9mP2vQ7aZ3 (rotated)`",
+                      "password: `deploy Xk9mP2vQ7aZ3Lm`", "`SECRET_KEY_BASE=\"Xk9mP2vQ7aZ3Lm 8f3k2l9d8s7a\"`",
+                      "The prod DB password is `Tr0ub4dor3xK9 pQ7`."):
+            with self.subTest(extra=extra):
+                self.assertFails(self.with_line(extra), "secrets")
+
+    # a new type the design section names still belongs to the phase that returns it
+    def test_returned_type_named_in_design_still_links(self):
+        text = self.diff_types("`DiffResult`").replace(
+            "## 5. Architecture & Design\n", "## 5. Architecture & Design\n\n- `DiffResult` lists the notes to upload.\n", 1)
+        self.assertFails(text, "build-plan", "builds on Phase 2")
+
+
 class ChangeSpec(unittest.TestCase):
     def test_root_cause_must_reach_a_criterion(self):
         text = (GOOD.replace("## 4. Requirements", "## 2. Current Architecture\n- old\n\n"
