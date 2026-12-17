@@ -1,21 +1,21 @@
 ---
 name: you-cant-handle-the-truth
-description: 'Audits past sessions and memory to name the user''s recurring self-sabotage pattern ("kryptonite"), with evidence. Use for "you can''t handle the truth", "what''s my kryptonite", or a blunt self-audit.'
+description: 'Reads past sessions and memory to name the one habit that stops the user finishing work, with evidence. Use for "you can''t handle the truth", "my biggest weakness", or a blunt self-audit.'
 ---
 
 # You Can't Handle the Truth
 
-Audit my past sessions and memory to name my personal "kryptonite"—the recurring pattern of self-sabotage or distraction that kills my momentum.
+Read my past sessions and memory. Name the one habit that keeps stopping me from finishing work.
 
-Constraints:
-- No hedging, compliment sandwiches, therapeutic validation, or generic productivity clichés.
-- Every claim must cite concrete evidence from our chat history; cut anything you can't prove.
+Rules:
+- No hedging, no praise before criticism, no comforting words, no generic productivity advice.
+- Back every claim with a real example from our chat history. Cut anything you can't prove.
 
-Output:
-1. **Kryptonite:** Blunt name for the flaw.
-2. **Receipts:** 3–4 specific tangents, obsessions, or abandoned threads from past chats.
-3. **Rationalization:** The disguise or excuse I use to justify it.
-4. **Cost:** What it actually costs me in time or finished work.
-5. **Non-Negotiable Rule:** One hard, binary constraint or tripwire I can't rationalize around.
+Answer in this order:
+1. **The habit:** A blunt name for it.
+2. **Examples:** 3–4 specific side trips, obsessions, or dropped projects from past chats.
+3. **The excuse:** The reason I give myself for doing it.
+4. **The cost:** The time or finished work it costs me.
+5. **The rule:** One firm yes-or-no rule I can't talk myself out of.
 
-Fallback: If past sessions lack enough signal, say so immediately, ask what last derailed a productive day, and wait for my reply before answering.
+If past sessions don't give enough to go on, say so right away, ask what last derailed a productive day, and wait for my reply before answering.
