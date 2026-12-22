@@ -24,9 +24,7 @@
         "./skills/pr-review-router",
         "./skills/skill-sheriff-cc",
         "./skills/multi-agent-review",
-        "./skills/multi-agent-review-codex",
         "./skills/reasoned-review",
-        "./skills/reasoned-review-codex",
         "./skills/total-review",
         "./skills/total-review-scaffold"
       ],

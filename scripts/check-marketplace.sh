@@ -2,7 +2,8 @@
 # Checks .claude-plugin/marketplace.json against the repo:
 #   1. every plugin lists its skills (an entry without `skills` would load all of skills/)
 #   2. every listed skill folder exists and holds a SKILL.md
-#   3. every skills/<name>/ is listed in exactly one plugin (an unlisted skill loads in no plugin)
+#   3. every skills/<name>/ is listed in exactly one plugin (an unlisted skill loads in no plugin),
+#      except the Codex-only skills in CODEX_ONLY, which must be in none
 #   4. there is no root commands/ folder (every plugin would load it; commands live in refs/commands/)
 # Exit: 0 ok, 1 violation, 2 misconfigured.
 set -uo pipefail
@@ -11,6 +12,9 @@ cd "$(dirname "$0")/.." || exit 2
 
 python3 - <<'PY'
 import json, os, sys
+
+# Written for Codex. Kept in the repo, but left out of every Claude Code plugin on purpose.
+CODEX_ONLY = {"multi-agent-review-codex", "reasoned-review-codex"}
 
 d = json.load(open(".claude-plugin/marketplace.json"))
 fail = []
@@ -31,7 +35,10 @@ for skill in sorted(os.listdir("skills")):
     if not os.path.isdir(os.path.join("skills", skill)):
         continue
     plugins = where.get(skill, [])
-    if len(plugins) != 1:
+    if skill in CODEX_ONLY:
+        if plugins:
+            fail.append(f"skills/{skill}: Codex-only, but listed in {plugins}; remove it")
+    elif len(plugins) != 1:
         fail.append(f"skills/{skill}: listed in {len(plugins)} plugins {plugins}; list it in exactly one")
 
 if os.path.isdir("commands"):

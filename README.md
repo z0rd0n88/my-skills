@@ -8,7 +8,7 @@ The repo is also a plugin marketplace named `my-skills` (`.claude-plugin/marketp
 
 | Plugin | Skills |
 |---|---|
-| `zord-review` | 16: the carried review skills (`multi-agent-review`, `total-review`, `reasoned-review` and their variants), `dw-review`, `finding-fixer`, `pr-review-router`, `code-cleaver`, `audit-numeric-types`, `ci-parity-run`, `skill-sheriff-cc`, `drift-status-check`, plus the `total-review-init` command |
+| `zord-review` | 12: the carried review skills (`multi-agent-review`, `reasoned-review`, `total-review`, `total-review-scaffold`), `dw-review`, `finding-fixer`, `pr-review-router`, `code-cleaver`, `audit-numeric-types`, `ci-parity-run`, `skill-sheriff-cc`, `drift-status-check`, plus the `total-review-init` command |
 | `zord-workflow` | 29: `workflow-router`, build runners, spec-to-test development, batons and handoffs, branch and PR wrap-up, specs and weekly wrap-ups, session and cloud-environment helpers, mod and theme authoring (`creating-mods`, `creating-themes`), writing modes (`chiquita`, `bro-*`, `i-have-adhd`, `vista-improve-prompt`) and tools (`vercel-*`) |
 | `zord-addyosmani` | 26: the vendored `addyosmani-*` skills and `addy-code` |
 | `zord-mattpocock` | 9: the vendored `mattpocock-*` skills |
@@ -25,7 +25,7 @@ The repo is also a plugin marketplace named `my-skills` (`.claude-plugin/marketp
 
 A plugin namespaces its skills, so `dw-review` runs as `zord-review:dw-review`. Skills call across plugins: the review skills use `baton-pass`, `spec-tacular`, `pr-merge-cleanup` and `baton-runner` from `zord-workflow`, and `daily-loop`, `big-next-job` and `baton-runner-managed` use the `addyosmani-*` skills. Enable those plugins together.
 
-Every plugin's `source` is the repo root, so each lists its skill folders. A new skill under `skills/` loads in no plugin until it is added to one list in `marketplace.json`; `scripts/check-marketplace.sh` fails CI until it is. Commands live in `refs/commands/`, because every plugin would load a root `commands/` folder.
+Every plugin's `source` is the repo root, so each lists its skill folders. A new skill under `skills/` loads in no plugin until it is added to one list in `marketplace.json`; `scripts/check-marketplace.sh` fails CI until it is. The exceptions are `multi-agent-review-codex` and `reasoned-review-codex`: they are written for Codex, so no plugin lists them and Claude Code doesn't load them. Commands live in `refs/commands/`, because every plugin would load a root `commands/` folder.
 
 `skills/addyosmani-*` are copies of [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), renamed with an `addyosmani-` prefix so they never collide with same-named skills from other sources. MIT licensed; notice in `LICENSES/addyosmani-agent-skills.txt`.
 
