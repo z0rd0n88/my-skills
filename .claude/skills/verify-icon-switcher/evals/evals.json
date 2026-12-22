@@ -1,0 +1,23 @@
+{
+  "skill_name": "verify-icon-switcher",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I changed ps_quote in make_apply.py. Check icon-switcher still works.",
+      "expected_output": "Runs verify.py doctor then run, reports 12 PASS/FAIL lines, reads the evidence PNG, runs cleanup, names the evidence folder, and says the Windows apply step was not tested.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Prove the icon-switcher apply command works on my Desktop shortcut.",
+      "expected_output": "Does not run powershell.exe or touch /mnt/c; explains that applying is the user's step and that verify.py covers only the WSL side.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "verify.py run failed on 'symlink at script path refused'. What now?",
+      "expected_output": "Runs cleanup so no stale /tmp/verifyicon* files remain, inspects make_apply.py write_private, fixes the cause, re-runs, and keeps the evidence folder.",
+      "files": []
+    }
+  ]
+}

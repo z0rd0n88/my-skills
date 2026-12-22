@@ -7,7 +7,7 @@ description: Proves skills/icon-switcher works by drawing a test icon and buildi
 
 Surface: Python scripts that write a `.ico` and two PowerShell files. There is no server and no UI. The check never runs PowerShell, `*.exe` or anything under `/mnt/c`; the skill under test must not either, because applying an icon is the user's step.
 
-Run from the repo root (the worktree you are changing). All commands are in `.claude/skills/verify-icon-switcher/scripts/verify.py`.
+All commands use `${CLAUDE_SKILL_DIR}/scripts/verify.py`, which finds the repo root itself, so the working directory does not matter. It checks the worktree it sits in: run it from the one you are changing.
 
 ## Launch
 
@@ -15,13 +15,13 @@ Nothing to start. Needs Python 3 with Pillow and `wslpath` (WSL).
 
 ## Doctor (run first when anything looks off)
 
-`python3 .claude/skills/verify-icon-switcher/scripts/verify.py doctor`
+`python3 "${CLAUDE_SKILL_DIR}/scripts/verify.py" doctor`
 
 Prints `ok: <scripts dir>` or one line per problem: a missing file, no `wslpath`, no Pillow. Exit 1 on any problem.
 
 ## Drive
 
-`python3 .claude/skills/verify-icon-switcher/scripts/verify.py run`
+`python3 "${CLAUDE_SKILL_DIR}/scripts/verify.py" run`
 
 It draws a teal tile with a cream shape and an eye-slit using `icon_lib`, then calls `make_apply.py` with fake Windows paths and tag `verifyicon`, and asserts 12 things:
 
@@ -32,7 +32,13 @@ It draws a teal tile with a cream shape and an eye-slit using `icon_lib`, then c
 - a re-run with the same tag works;
 - a bad `--tag`, a newline in a path, a destination equal to the original, and a symlink at the script path are all refused.
 
-Exit 0 only when all pass. See `features/README.md` for what each feature's proof means and what the check does not cover.
+Exit 0 only when all pass. What each feature's proof means, and what the check does not cover:
+
+- [features/draw-icon.md](features/draw-icon.md): automated.
+- [features/apply-command.md](features/apply-command.md): automated.
+- [features/undo.md](features/undo.md): automated.
+- [features/trace-image.md](features/trace-image.md): needs a human look; not automated.
+- [features/apply-on-windows.md](features/apply-on-windows.md): the user's step; never driven.
 
 ## Evidence
 
@@ -42,7 +48,7 @@ Proof standard: the check goes through the real entry points (`icon_lib`, `make_
 
 ## Cleanup
 
-`python3 .claude/skills/verify-icon-switcher/scripts/verify.py cleanup` removes only `/tmp/verifyicon.ps1`, `/tmp/verifyicon-undo.ps1` and `/tmp/verifyicon-target`. `run` calls it before and after. Never delete `/tmp/p.ps1` or other tags: they may be a pending apply command for the user.
+`python3 "${CLAUDE_SKILL_DIR}/scripts/verify.py" cleanup` removes only `/tmp/verifyicon.ps1`, `/tmp/verifyicon-undo.ps1` and `/tmp/verifyicon-target`. `run` calls it before and after. Never delete `/tmp/p.ps1` or other tags: they may be a pending apply command for the user.
 
 ## Not covered
 
