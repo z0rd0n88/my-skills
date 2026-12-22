@@ -15,6 +15,8 @@ import json, os, sys
 
 # Written for Codex. Kept in the repo, but left out of every Claude Code plugin on purpose.
 CODEX_ONLY = {"multi-agent-review-codex", "reasoned-review-codex"}
+# Saved but not enabled: no plugin lists them yet. Move a name into a plugin's list to enable it.
+NOT_ENABLED = {"icon-switcher"}
 
 d = json.load(open(".claude-plugin/marketplace.json"))
 fail = []
@@ -35,9 +37,9 @@ for skill in sorted(os.listdir("skills")):
     if not os.path.isdir(os.path.join("skills", skill)):
         continue
     plugins = where.get(skill, [])
-    if skill in CODEX_ONLY:
+    if skill in CODEX_ONLY or skill in NOT_ENABLED:
         if plugins:
-            fail.append(f"skills/{skill}: Codex-only, but listed in {plugins}; remove it")
+            fail.append(f"skills/{skill}: left out of every plugin on purpose, but listed in {plugins}; remove it")
     elif len(plugins) != 1:
         fail.append(f"skills/{skill}: listed in {len(plugins)} plugins {plugins}; list it in exactly one")
 
