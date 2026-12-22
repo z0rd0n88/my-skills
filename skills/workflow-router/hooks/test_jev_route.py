@@ -11,6 +11,7 @@ spec.loader.exec_module(jev_route)
 TASK = "Find why this test fails in utils.py"
 REMINDER = "<system-reminder>\nHOSTTEXT\n</system-reminder>\n"
 QUOTED = "Find why this test fails:\n> AssertionError in utils.py"
+MENTION = "Find why <system-reminder> is kept but </system-reminder> is not"
 
 SKIPPED = [
     # Not typed by the user.
@@ -35,6 +36,9 @@ SKIPPED = [
 ROUTED = {  # prompt: the text Jev must get
     "Find why tests fail!": "Find why tests fail!",  # 20 characters
     "/home/alex/utils.py fails; find why": "/home/alex/utils.py fails; find why",  # a path, not a command
+    "/tmp is full, find why": "/tmp is full, find why",
+    MENTION: MENTION,  # a tag the user mentions mid-line is theirs
+    MENTION + "\n" + REMINDER: MENTION,
     REMINDER + "<!-- reply 1 -->\n> HOSTTEXT\n\n" + QUOTED: QUOTED,  # a > line the user typed is theirs
 }
 

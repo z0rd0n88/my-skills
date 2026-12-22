@@ -37,11 +37,14 @@ MAX_STATE = 8000
 # Shorter prompts are replies ("yes", "go on", "use the second one"), not new tasks to route.
 MIN_PROMPT = 20
 # The hook routes only what the user typed. This rule and MIN_PROMPT match skill_router.py in z0rd0n88/jev-dev.
-SLASH_COMMAND = re.compile(r"/[\w:.-]+(?:\s|$)")  # a path is not one
+# A path is not a slash command. Top-level folders are listed, not looked up on disk: /run and /init are both.
+SLASH_COMMAND = re.compile(
+    r"/(?!(?:bin|boot|dev|etc|home|lib|media|mnt|opt|proc|root|sbin|srv|sys|tmp|usr|var)\s)[\w:.-]+(?:\s|$)")
 NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message", "<side-sessions-event")
 # Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
+# Both start a line; a tag the user mentions mid-line stays.
 WRAPPER = re.compile(
-    r"<(system-reminder|artifact-view-context|in-app-browser-context)\b[^>]*>.*?</\1>"
+    r"^<(system-reminder|artifact-view-context|in-app-browser-context)\b[^>]*>.*?</\1>"
     r"|^<!-- (?:reply(?: \d+)?|attach) -->\n(?:>[^\n]*(?:\n|\Z))*", re.S | re.M)
 # Seconds curl may take. A call normally returns in under half a second; this must stay below
 # the hook timeout in README.md (25) so curl gives up before the host kills the hook.
