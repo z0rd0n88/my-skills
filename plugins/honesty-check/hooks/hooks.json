@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__hearthbot__post_message|mcp__hearthbot__edit_message|mcp__hearthbot__request_decision|mcp__hearthbot__message_coordinator|mcp__hearthbot__message_thread|mcp__claude-code-remote__send_message|SendMessage|mcp__memory__memory_write|mcp__memory__memory_append|mcp__memory__memory_str_replace|Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/honesty_check.py\" || exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

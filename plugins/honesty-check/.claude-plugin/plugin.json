@@ -1,0 +1,8 @@
+{
+  "name": "honesty-check",
+  "version": "0.1.0",
+  "description": "Sends a message back once when it says something can't work or is blocked without quoting a command or saying \"not tested\". Ships log-only.",
+  "author": {
+    "name": "z0rd0n88"
+  }
+}
