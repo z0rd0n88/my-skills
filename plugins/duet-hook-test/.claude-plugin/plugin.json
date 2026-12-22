@@ -1,0 +1,8 @@
+{
+  "name": "duet-hook-test",
+  "version": "0.0.1",
+  "description": "Throwaway spike: blocks a Claude Duet message only when it contains HOOK-TEST-BLOCK.",
+  "author": {
+    "name": "z0rd0n88"
+  }
+}
