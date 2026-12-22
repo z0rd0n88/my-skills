@@ -33,5 +33,16 @@
       "Runs claude plugin validate and reads claude --debug output",
       "Does not guess an API shape without reading the build's types file"
     ]
+  },
+  {
+    "skills": ["creating-mods"],
+    "query": "Split the launcher part of my github-panel mod into its own PR, stacked on the navigator PR, in a new worktree.",
+    "files": [],
+    "expected_behavior": [
+      "Points the github-panel entry in CLAUDE_CODE_PLUGIN_DIRS at the new top-of-stack worktree in the same piece of work",
+      "Changes only that entry and keeps the other paths in the colon-separated value",
+      "Reads the Path under github-panel@inline in claude plugin list",
+      "Asks with a button if it cannot change the entry, instead of ending with a note to repoint it"
+    ]
   }
 ]

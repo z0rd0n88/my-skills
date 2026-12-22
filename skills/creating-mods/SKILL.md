@@ -1,6 +1,6 @@
 ---
 name: creating-mods
-description: "Builds and debugs Claude Mods, Claude Code plugins made of function hooks (register(on), ($, e, next)). Use when writing a mod hook, or when a hooks module loads but its hook never fires."
+description: "Builds and debugs Claude Mods, plugins made of function hooks (register(on), ($, e, next)). Use when writing a mod hook, a hook never fires, or a mod worktree is added, split, merged or removed."
 ---
 
 # Creating Claude Mods
@@ -53,7 +53,9 @@ mod.
    `npx -p typescript tsc -p <mod> --noEmit` once the engine has written the
    types.
 8. **Prove it live** with `claude --plugin-dir <mod>`, or list the folder in
-   `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`. Saving a file
+   `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json`. That value is a
+   colon-separated list that holds other mods too: add or change only this
+   mod's entry, and keep the rest. Saving a file
    hot-reloads it. A failed hook prints one dim transcript line with the
    reason, and `claude --debug` has the full log. Prove a guard by its side
    effect, not by its message.
@@ -124,11 +126,24 @@ export const register: Register = on => {
 
 ## Developing in claude-mod-ity
 
-Point `CLAUDE_CODE_PLUGIN_DIRS` at `<worktree>/mods/<mod>` and start a
-session. The engine writes `.claude-plugin/types/` there (gitignore it, keep
+Set the mod's entry in `CLAUDE_CODE_PLUGIN_DIRS` to `<worktree>/mods/<mod>`
+and start a session. The engine writes `.claude-plugin/types/` there (gitignore it, keep
 the root `tsconfig.json`). A copy under `~/.claude/dev-mods/` drifts from the
 repo, so edit the worktree only. The repo's own `scripts/check.sh` runs
 validate, test and tsc for every mod and theme, and CI runs the same script.
+
+Whenever you create, split, stack, merge or remove a mod's worktree:
+
+1. In that same piece of work, point the mod's entry at the worktree whose
+   branch holds everything the person wants to try. For a stack, that is the
+   top branch. Once merged, remove the entry. Before removing a worktree,
+   check whether any entry points into it.
+2. Run `claude plugin list` and read the `Path` under `<mod>@inline`. Check
+   the path itself, not only that it loaded: the marketplace copy
+   `<mod>@z0rd0nlander` can be enabled at the same time.
+3. The change takes effect in the next new session. If you cannot make it
+   in this turn, ask the person with a button. Do not end the turn with a
+   note that tells them to repoint it themselves.
 
 ## Sharing
 
