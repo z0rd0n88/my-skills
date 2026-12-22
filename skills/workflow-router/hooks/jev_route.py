@@ -35,7 +35,14 @@ def threshold(name, default):
 # a long paste after that adds cost and delay without changing the answer.
 MAX_STATE = 8000
 # Shorter prompts are replies ("yes", "go on", "use the second one"), not new tasks to route.
-MIN_PROMPT = 25
+MIN_PROMPT = 20
+# The hook routes only what the user typed. This rule and MIN_PROMPT match skill_router.py in z0rd0n88/jev-dev.
+SLASH_COMMAND = re.compile(r"/[\w:.-]+(?:\s|$)")  # a path is not one
+NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message", "<side-sessions-event")
+# Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
+WRAPPER = re.compile(
+    r"<(system-reminder|artifact-view-context|in-app-browser-context)\b[^>]*>.*?</\1>"
+    r"|^<!-- (?:reply(?: \d+)?|attach) -->\n(?:>[^\n]*(?:\n|\Z))*", re.S | re.M)
 # Seconds curl may take. A call normally returns in under half a second; this must stay below
 # the hook timeout in README.md (25) so curl gives up before the host kills the hook.
 CURL_SECONDS = 20
@@ -186,8 +193,8 @@ def main(argv):
     mode = argv[1] if len(argv) > 1 else ""
     if mode == "hook":
         try:  # a hook must never get in the way: any failure is silence
-            prompt = (json.load(sys.stdin).get("prompt") or "").strip()
-            if len(prompt) < MIN_PROMPT or prompt.startswith("/"):
+            prompt = WRAPPER.sub("", json.load(sys.stdin).get("prompt") or "").strip()
+            if len(prompt) < MIN_PROMPT or prompt.startswith(NOT_TYPED) or SLASH_COMMAND.match(prompt):
                 return 0
             text = suggestion(ask(prompt))
             if text:
