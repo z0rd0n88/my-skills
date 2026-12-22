@@ -43,9 +43,8 @@ fresh manager session resumes from `STATE.md` indistinguishably.
 ## Golden rules
 
 1. **Effort, not model tier** — spawns inherit the session model; size `effort`
-   to the unit instead. Forcing `model: opus` on every spawn made sense when the
-   tier was the only dial. It is not any more, and it silently overrode a choice
-   the session had already made deliberately.
+   to the unit. Leave `model:` unset on spawns, because setting it overrides a
+   choice the session already made.
 2. **Manager stays lean** — read only each unit's short return block
    (STATUS/VERDICT/BATON/NOTES for review units; STATUS/BATON/NOTES for
    work and fix units); move *paths*, never contents; never open

@@ -10,7 +10,7 @@ allowed-tools: Bash, Read, AskUserQuestion
 
 You are executing the `/iron-ham-split` skill. Your job is to take the current branch's diff against a base branch, intelligently group changes into N logical units (with hunk-level granularity), and create stacked branches — each building on the previous — ready for separate PRs.
 
-**CRITICAL: Follow these phases exactly. Do NOT skip Phase 4 (user approval).**
+Follow the phases in order. Create no branch before the user approves the plan in Phase 4, because every later phase creates or commits branches.
 
 ---
 
@@ -172,7 +172,7 @@ Make clear that branches are **stacked** — each includes all changes from prev
 
 ## Phase 4: User Approval
 
-**STOP HERE. You MUST wait for user input.**
+**Stop here and wait for the user's reply.** Everything after this point creates branches.
 
 Ask the user:
 
@@ -190,7 +190,6 @@ If the user adjusts, revise the plan and ask again. If the user cancels, stop im
 ## Phase 5: Execute the Split
 
 **Important rules:**
-- NEVER modify the original branch
 - Track all created branches for rollback messaging
 - Branch 1 starts from the merge base; branch K (K ≥ 2) starts from branch K-1's head and adds only group K's changes. Never start a later branch from the merge base
 
