@@ -17,7 +17,7 @@ text, which is why a call takes a fraction of a second.
 - Judges only what the user typed. Text the host wraps around it, such as `<system-reminder>`
   blocks and quoted replies, is removed first.
 - Says nothing for messages from other agents, sessions and background tasks, slash commands (a
-  prompt that opens with a file path is not one), typed text under 20 characters, a `none` route,
+  prompt that opens with a file path is not one, but a lone folder such as `/data` counts as one), typed text under 20 characters, a `none` route,
   low confidence, a missing key, a threshold variable that is not a number, or any other error.
   It always exits 0 and never blocks a prompt.
 - Never tells the agent that the user opted in to a workflow. A wrong "yes" there would start
