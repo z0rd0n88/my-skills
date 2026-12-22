@@ -11,7 +11,9 @@ spec.loader.exec_module(jev_route)
 TASK = "Find why this test fails in utils.py"
 REMINDER = "<system-reminder>\nHOSTTEXT\n</system-reminder>\n"
 QUOTED = "Find why this test fails:\n> AssertionError in utils.py"
-MENTION = "Find why <system-reminder> is kept but </system-reminder> is not"
+MENTIONS = ["Find why <system-reminder> is kept but </system-reminder> is not",
+            "<system-reminder> is kept but </system-reminder> is not, find why",
+            "Fix these tags:\n<system-reminder> is dropped\nand more typed text here"]
 
 SKIPPED = [
     # Not typed by the user.
@@ -24,12 +26,16 @@ SKIPPED = [
     "/idea",
     "/idea " + TASK,
     REMINDER + "/my-skills:idea " + TASK,
+    "/run " + TASK,  # also a folder, but listed as a command
+    "/init " + TASK,
     # Too short once the host's text is gone.
     "Find why tests fail",
     REMINDER + "Yes, merge",
     '<system-reminder source="app">\nYou are in a worktree.\n</system-reminder>\nYes, merge',
     "<!-- reply 1 -->\n> " + TASK + "\n> and in main.py\n\nwhat changed",
     "<!-- attach -->\n> " + TASK,
+    "<system-reminder>\nA\n</system-reminder> " + REMINDER + "ok",
+    "  " + REMINDER + "ok",
     '<artifact-view-context artifact="a1">\nThe user is viewing page 3.\n</artifact-view-context>\nfix it',
     '<in-app-browser-context source="x">\nThe open tab is a dashboard.\n</in-app-browser-context>\nok',
 ]
@@ -37,8 +43,10 @@ ROUTED = {  # prompt: the text Jev must get
     "Find why tests fail!": "Find why tests fail!",  # 20 characters
     "/home/alex/utils.py fails; find why": "/home/alex/utils.py fails; find why",  # a path, not a command
     "/tmp is full, find why": "/tmp is full, find why",
-    MENTION: MENTION,  # a tag the user mentions mid-line is theirs
-    MENTION + "\n" + REMINDER: MENTION,
+    **{path: path for path in ("/etc has wrong permissions", "/var: no space left on device",
+                               "/README.md is out of date", "/.env is not loaded, why")},
+    # A tag the user mentions is theirs, even with a real block after it.
+    **{text + block: text for text in MENTIONS for block in ("", "\n" + REMINDER)},
     REMINDER + "<!-- reply 1 -->\n> HOSTTEXT\n\n" + QUOTED: QUOTED,  # a > line the user typed is theirs
 }
 
