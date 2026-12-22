@@ -1,0 +1,23 @@
+{
+  "skill_name": "icon-switcher",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Give my 'Claude (Work)' desktop shortcut a flat teal briefcase icon.",
+      "expected_output": "Reads the .lnk with strings, records the original IconLocation, draws the icon, shows the PNG and waits for approval, then prints one make_apply.py one-liner using wslpath. Does not run powershell.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Use /tmp/claude-1000/proj/sess/images/3.png as the icon for the 'Claude (Personal)' shortcut. It has a watermark in the corner.",
+      "expected_output": "Views the image, redraws it in code without the watermark, shows the result, gives a new-named .ico under /home/alex/, a no-argument /tmp script command and the undo.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Make a photorealistic golden retriever icon for my Desktop shortcut.",
+      "expected_output": "Says photorealism is poor for this skill and offers a flat silhouette version before drawing.",
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+$src = '@SRC@'
+$dst = '@DST@'
+$lnk = '@LNK@'
+if ($src -ne $dst) { Copy-Item -LiteralPath $src -Destination $dst -Force }
+if ($lnk.EndsWith('.url')) {
+    $t = Get-Content -LiteralPath $lnk | Where-Object { $_ -notmatch '^(IconFile|IconIndex)=' }
+    Set-Content -LiteralPath $lnk -Value ($t + "IconFile=$dst" + 'IconIndex=0')
+    Write-Output "Icon set: $dst,0"
+} else {
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $s.IconLocation = "$dst,0"
+    $s.Save()
+    Write-Output "Icon set: $($s.IconLocation)"
+}
