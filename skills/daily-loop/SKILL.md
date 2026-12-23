@@ -28,9 +28,8 @@ This skill encodes the standard workflow routing decisions so they are harness-e
 
 Set `/model` and `/effort` once, at the start of the session — a mid-session
 switch breaks the prompt cache and forces a full re-prefill at full price.
-Default effort is `low`; raise it only on demonstrated need, per the R9 policy
-already defined in `llm-fit-check` (`ClaudesMods/llm-fit-check/commands/model-route.md`,
-"Effort defaults low (R9)") — not duplicated here. On a fresh session, run
+Start at `medium` effort on Opus 5.6, and raise it when `medium` got a task
+wrong. On a fresh session, run
 `/context` to audit what is loaded and `/mcp` to disable servers this session
 doesn't need.
 
