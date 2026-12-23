@@ -10,6 +10,9 @@ What child N does is word N of the file named by FAKE_PLAN:
   exit75      exit 75 (claude's usage-limit exit), no hook
   overloaded  fire StopFailure with error "overloaded"
   rate_limit  fire StopFailure with error "rate_limit"
+  invalid_request  fire StopFailure with error "invalid_request" (what a refused message gives)
+  flagged     a safeguard flags the message: with switchModelsOnFlag true in the settings file, fire
+              PostModelSwitch, append progress, fire Stop; without it, sit at the "switch model" menu
   hang        never finish its turn
   badjson     append progress, fire Stop with a payload that is not JSON
   truststart  show the trust dialog text at once, wait up to 5 s for keys, then progress
@@ -65,7 +68,8 @@ def screen(text, busy=False, shells=0, monitors=0, agents=0):
 
 
 args = sys.argv[1:]
-hooks = json.load(open(args[args.index("--settings") + 1]))["hooks"]
+settings = json.load(open(args[args.index("--settings") + 1]))
+hooks = settings["hooks"]
 job, n = os.environ["JOB_DIR"], int(os.environ["JOB_CHILD"])
 plan = open(os.environ["FAKE_PLAN"]).read().split()
 mode = plan[n - 1] if n <= len(plan) else "finish"
@@ -117,8 +121,12 @@ elif mode == "crash":
     sys.exit(3)
 elif mode == "exit75":
     sys.exit(75)
-elif mode in ("overloaded", "rate_limit"):
+elif mode in ("overloaded", "rate_limit", "invalid_request"):
     fire("StopFailure", event("", error=mode))
+elif mode == "flagged":
+    if settings.get("switchModelsOnFlag") is True:
+        fire("PostModelSwitch", json.dumps({"session_id": f"fake-{n}", "from_model": "fake-a", "to_model": "fake-b", "source": "auto"}))
+        progress(); fire("Stop", event("went on with the other model"))
 elif mode == "badjson":
     progress(); fire("Stop", "this is not json")
 elif mode == "truststart":
