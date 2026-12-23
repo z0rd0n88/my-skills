@@ -84,8 +84,10 @@ Every session in this job follows this, in order:
    `JOB_BG_WAIT` (10 min by default), then closes your session. Don't end a turn while a subagent
    still works; wait for its result first, so the checkpoint records it.
 6. **Finish or block.** When the last phase is done, write the final report into `Completed phases`
-   and set `status: done`. If the job cannot proceed without the owner, write what is needed under
-   `Open or blocked` and set `status: blocked`. Never leave `status: running` with nothing left to do.
+   and set `status: done`. If the job directory has a `model-switches.jsonl`, a safeguard moved a
+   session to another model: list each switch (from, to) in the report and in the PR body.
+   If the job cannot proceed without the owner, write what is needed under `Open or blocked` and
+   set `status: blocked`. Never leave `status: running` with nothing left to do.
 7. **Build in thin vertical slices.** Invoke `addyosmani-incremental-implementation` when it is
    installed; either way: each slice is one complete path through the stack (entry point to system
    boundary), implemented, tested, verified and committed before the next starts, never more than
@@ -106,10 +108,8 @@ Every session in this job follows this, in order:
    After the phase's code is written and before its review round: `addyosmani-code-simplification`
    (fallback: one pass that removes duplication, dead flexibility and anything the slice did not
    need, behavior unchanged, tests still green). Then the review loop in §7.
-9. **Write like caveman.** Checkpoint text, phase announcements, reports and chat replies: terse,
-   fragments fine, drop articles, filler, pleasantries and hedging; `[thing] [action] [reason].
-   [next step].` Technical terms exact, code blocks unchanged, errors quoted exact. Drop it only
-   for a security warning, an irreversible-action confirmation, or a multi-step sequence whose
-   order matters. Invoke `caveman` when installed.
+9. **Write in plain, full sentences.** The next session and the owner read checkpoints and reports
+   without your context. Name the file, the state and the next step. Keep technical terms and
+   quoted errors exact.
 10. **Never** ask the owner a question in chat, stage or commit the job directory, loosen a D-decision,
     or report a check you did not run.

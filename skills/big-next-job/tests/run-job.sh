@@ -61,6 +61,15 @@ has "not counted as a stall" && ok "says why they are not stalls" || bad "not-a-
 job exit75 exit75 finish; run JOB_LIMIT_BACKOFF=1
 [ "$RC" = 0 ] && has "exit 75 is a usage limit" && ok "claude exit 75 is treated as a usage limit" || bad "exit 75 (rc $RC)"
 
+job refused invalid_request invalid_request finish; run
+[ "$RC" = 5 ] && ok "two children stopped by an error that waiting does not clear end the chain (exit 5)" || bad "invalid_request (rc $RC)"
+
+echo "a flagged message switches the model instead of waiting at a menu"
+job 'flag ged' flagged flagged finish; run JOB_CHILD_TIMEOUT=5
+[ "$RC" = 0 ] && ! has "timed out" && ok "flagged children go on and the job finishes" || bad "flagged (rc $RC)"
+[ "$(python3 -c 'import json,sys; print([json.loads(l)["child"] for l in open(sys.argv[1])])' "$J/model-switches.jsonl" 2>&1)" = "[1, 2]" ] &&
+  ok "model-switches.jsonl has one line per switch" || bad "model-switches.jsonl: $(cat "$J/model-switches.jsonl" 2>&1)"
+
 echo "timeouts, stalls, caps"
 job hang hang finish; run JOB_CHILD_TIMEOUT=3
 [ "$RC" = 0 ] && has "child 1 timed out after 3s of work" && ok "a hung child is killed at the timeout" || bad "hang (rc $RC)"

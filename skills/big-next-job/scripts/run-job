@@ -30,7 +30,8 @@
 # `session-airspace` can hold a child (held time does not count toward JOB_CHILD_TIMEOUT).
 # Child numbers continue across runs ($JOB/child-count).
 # Exit:   0 done · 1 error (bad input, or another run-job drives this job) · 3 blocked (needs the owner)
-#         4 child cap reached · 5 two children in a row made no progress
+#         4 child cap reached · 5 two children in a row made no progress (an API error that a wait can
+#         clear is not counted: overloaded, server_error, unknown, or a rate or usage limit)
 set -euo pipefail
 
 die() { echo "run-job: $*" >&2; exit 1; }
@@ -148,13 +149,17 @@ tmux -L "$SOCK" set-option -g remain-on-exit on
 # launch <n>: DIR (settings, done.json, failed.json, exit) and WIN, the pane id (%N). A pane id
 # never points at another window; a "session:index" target of a closed window can (tmux reuses it).
 launch() {
-  local n="$1" q
+  local n="$1" q switched
   DIR=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/job.XXXXXX")
   # Stop: the turn ended. StopFailure: an API error ended it; claude then idles at its prompt, so
   # without this hook the runner would wait out JOB_CHILD_TIMEOUT. Both write by rename, so the
   # runner never reads a half-written file.
-  printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"cat > %s/done.tmp && mv %s/done.tmp %s/done.json"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"cat > %s/failed.tmp && mv %s/failed.tmp %s/failed.json"}]}]}}\n' \
-    "$DIR" "$DIR" "$DIR" "$DIR" "$DIR" "$DIR" > "$DIR/settings.json"
+  # switchModelsOnFlag: when a safeguard flags a message, claude goes on with a fallback model. Without
+  # it, claude asks at a menu nobody answers here, until JOB_CHILD_TIMEOUT. PostModelSwitch adds each
+  # switch to $JOB/model-switches.jsonl, for the final report.
+  switched='grep . >> \"$JOB_DIR/model-switches.jsonl\"'
+  printf '{"switchModelsOnFlag":true,"hooks":{"PostModelSwitch":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"cat > %s/done.tmp && mv %s/done.tmp %s/done.json"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"cat > %s/failed.tmp && mv %s/failed.tmp %s/failed.json"}]}]}}\n' \
+    "$switched" "$DIR" "$DIR" "$DIR" "$DIR" "$DIR" "$DIR" > "$DIR/settings.json"
   q="'$(printf '%s' "$PROMPT" | sed "s/'/'\\\\''/g")'"
   # The command after claude keeps the pane's shell as claude's parent (tmux would SIGCONT a held
   # pane process at once, so session-airspace could never hold it) and records claude's exit status.
@@ -346,6 +351,7 @@ while :; do
        case "$err" in
          rate_limit) back="${JOB_LIMIT_BACKOFF:-1800}" ;;
          overloaded|server_error|unknown) back="${JOB_API_BACKOFF:-600}" ;;
+         *) apierr='' ;;   # waiting does not clear it (a refusal, a login or billing error): a stall if no progress
        esac
        log "child $n ended on API error ${err:-?}; next child${back:+ in ${back}s}, from checkpoint" ;;
     *) log "child $n exited without finishing its turn after ${AGE}s (exit ${RC:-?}); its screen follows, next child resumes from checkpoint"

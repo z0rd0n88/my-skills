@@ -96,10 +96,7 @@ build and write: thin vertical slices, each tested and committed before the next
 table lists slices, not layers; a routing table that picks the discipline per slice (frontend UI,
 API and interface design, source-driven, doubt-driven for high stakes or unfamiliar code, TDD for
 every test, browser testing with DevTools for browser tests) and code simplification between
-writing and review; and caveman prose (`caveman` when installed, the inline rule
-otherwise) for every checkpoint, announcement, report and reply, except security warnings,
-irreversible-action confirmations and order-sensitive sequences. Write your own replies to the
-owner the same way.
+writing and review; and plain, full sentences in checkpoints and reports.
 
 Copy `templates/checkpoint.md`, fill the header, phase table and first `Next action`, and leave
 `status: running`. The checkpoint is the single place a successor looks; its `phases/` directory
@@ -133,11 +130,18 @@ before the Stop. Work that never ends (a dev server, a monitor with no end) is w
 `JOB_BG_WAIT` (600 s, time held by `session-airspace` excluded; `JOB_CHILD_TIMEOUT` still applies
 and may come first); that child is then closed, even with `JOB_KEEP_WINDOWS`, and counts as a stall
 if it made no progress. The brief's child protocol tells children to stop background processes and
-monitors before ending a turn, and not to end one while a subagent still works. A child stopped by an API error waits `JOB_API_BACKOFF` (600 s)
-before the next, or `JOB_LIMIT_BACKOFF` (1800 s) for a rate or usage limit; those children are not
-counted as stalls. Two children in a row that leave the checkpoint untouched stop the chain
-(exit 5), as does the child cap (exit 4), so a confused job cannot spin. Only one `run-job` can
-drive a job at a time (a second exits 1), and stopping it closes its child.
+monitors before ending a turn, and not to end one while a subagent still works.
+
+After an overloaded, server or unknown API error the next child waits `JOB_API_BACKOFF` (600 s),
+and after a rate or usage limit `JOB_LIMIT_BACKOFF` (1800 s); those children are not counted as
+stalls. Any other API error (a refusal, a login or billing error) starts the next child at once and
+counts as a stall if the checkpoint did not change. When a safeguard flags a child's message, that
+child goes on with a fallback model instead of waiting at a menu, and the switch is added to
+`.big-next-job/model-switches.jsonl`; the next child starts on the usual model again.
+
+Two children in a row that leave the checkpoint untouched stop the chain (exit 5), as does the
+child cap (exit 4), so a confused job cannot spin. Only one `run-job` can drive a job at a time (a
+second exits 1), and stopping it closes its child.
 
 Then tell the owner, in this order: the phase table with the first phase's "will happen" list;
 `tail -f <worktree>/.big-next-job/run.log` for the chain's log and each child's closing summary;
