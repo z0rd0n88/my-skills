@@ -137,7 +137,8 @@ and after a rate or usage limit `JOB_LIMIT_BACKOFF` (1800 s); those children are
 stalls. Any other API error (a refusal, a login or billing error) starts the next child at once and
 counts as a stall if the checkpoint did not change. When a safeguard flags a child's message, that
 child goes on with a fallback model instead of waiting at a menu, and the switch is added to
-`.big-next-job/model-switches.jsonl`; the next child starts on the usual model again.
+`.big-next-job/model-switches.jsonl` (a subagent's own switch is not); the next child starts on the
+usual model again. With no fallback for that flag, the turn ends as an API error.
 
 Two children in a row that leave the checkpoint untouched stop the chain (exit 5), as does the
 child cap (exit 4), so a confused job cannot spin. Only one `run-job` can drive a job at a time (a

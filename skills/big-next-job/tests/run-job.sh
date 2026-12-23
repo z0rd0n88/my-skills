@@ -67,7 +67,7 @@ job refused invalid_request invalid_request finish; run
 echo "a flagged message switches the model instead of waiting at a menu"
 job 'flag ged' flagged flagged finish; run JOB_CHILD_TIMEOUT=5
 [ "$RC" = 0 ] && ! has "timed out" && ok "flagged children go on and the job finishes" || bad "flagged (rc $RC)"
-[ "$(python3 -c 'import json,sys; print([json.loads(l)["child"] for l in open(sys.argv[1])])' "$J/model-switches.jsonl" 2>&1)" = "[1, 2]" ] &&
+[ "$(python3 -c 'import json,sys; print([json.loads(l)["session_id"] for l in open(sys.argv[1])])' "$J/model-switches.jsonl" 2>&1)" = "['fake-1', 'fake-2']" ] &&
   ok "model-switches.jsonl has one line per switch" || bad "model-switches.jsonl: $(cat "$J/model-switches.jsonl" 2>&1)"
 
 echo "timeouts, stalls, caps"

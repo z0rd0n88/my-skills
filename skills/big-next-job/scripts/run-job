@@ -155,7 +155,7 @@ launch() {
   # without this hook the runner would wait out JOB_CHILD_TIMEOUT. Both write by rename, so the
   # runner never reads a half-written file.
   # switchModelsOnFlag: when a safeguard flags a message, claude goes on with a fallback model. Without
-  # it, claude asks at a menu nobody answers here, until JOB_CHILD_TIMEOUT. PostModelSwitch adds each
+  # it, claude may ask at a menu nobody answers here, until JOB_CHILD_TIMEOUT. PostModelSwitch adds each
   # switch to $JOB/model-switches.jsonl, for the final report.
   switched='grep . >> \"$JOB_DIR/model-switches.jsonl\"'
   printf '{"switchModelsOnFlag":true,"hooks":{"PostModelSwitch":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"cat > %s/done.tmp && mv %s/done.tmp %s/done.json"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"cat > %s/failed.tmp && mv %s/failed.tmp %s/failed.json"}]}]}}\n' \

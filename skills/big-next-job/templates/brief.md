@@ -56,7 +56,7 @@ If the named tooling is unavailable, record the phase as "review blocked" rather
 single self-review and calling it clean.>
 
 ## 8. Delivery
-<commit rules; PR body contents; what links to what; no merge, no deploy, no attribution lines>
+<commit rules; PR body contents, with each switch in `model-switches.jsonl` so far if the job directory has one; what links to what; no merge, no deploy, no attribution lines>
 
 ## 9. Child protocol
 Every session in this job follows this, in order:
@@ -84,10 +84,10 @@ Every session in this job follows this, in order:
    `JOB_BG_WAIT` (10 min by default), then closes your session. Don't end a turn while a subagent
    still works; wait for its result first, so the checkpoint records it.
 6. **Finish or block.** When the last phase is done, write the final report into `Completed phases`
-   and set `status: done`. If the job directory has a `model-switches.jsonl`, a safeguard moved a
-   session to another model: list each switch (from, to) in the report and in the PR body.
-   If the job cannot proceed without the owner, write what is needed under `Open or blocked` and
-   set `status: blocked`. Never leave `status: running` with nothing left to do.
+   and set `status: done`. If the job cannot proceed without the owner, write what is needed under
+   `Open or blocked` and set `status: blocked`. Either way, if the job directory has a
+   `model-switches.jsonl`, a session changed model, usually because a safeguard flagged a message:
+   list each line's from, to and source there too. Never leave `status: running` with nothing left to do.
 7. **Build in thin vertical slices.** Invoke `addyosmani-incremental-implementation` when it is
    installed; either way: each slice is one complete path through the stack (entry point to system
    boundary), implemented, tested, verified and committed before the next starts, never more than

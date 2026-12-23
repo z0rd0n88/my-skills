@@ -125,7 +125,7 @@ elif mode in ("overloaded", "rate_limit", "invalid_request"):
     fire("StopFailure", event("", error=mode))
 elif mode == "flagged":
     if settings.get("switchModelsOnFlag") is True:
-        fire("PostModelSwitch", json.dumps({"from_model": "fake-a", "to_model": "fake-b", "child": n}))
+        fire("PostModelSwitch", json.dumps({"session_id": f"fake-{n}", "from_model": "fake-a", "to_model": "fake-b", "source": "auto"}))
         progress(); fire("Stop", event("went on with the other model"))
 elif mode == "badjson":
     progress(); fire("Stop", "this is not json")
