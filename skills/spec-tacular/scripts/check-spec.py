@@ -166,7 +166,7 @@ BLOCKS_LIST = re.compile(
     rf"(?:phases?\s+)?{PHASE_NUM}(?:\s*(?:,\s*(?:and\s+)?|&\s*|and\s+)(?:phases?\s+)?{PHASE_NUM})*", re.IGNORECASE)
 CONSUMES_WORDS = {"none", "nothing", "from", "in", "at", "and", "via", "phase", "phases"}
 # an orchestrator or parallel step named in Start here, with or without '/' and a plugin prefix; a path is not one
-COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner(?:-managed)?|big-next-job|spec-to-test-development"
+COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner|big-next-job|spec-to-test-development"
                      r"|remote-session-orchestration)(?![\w/-]|\.\w)|`(Agent)\b")
 PARALLEL = {"Agent", "remote-session-orchestration"}
 # a name without '/', in backticks or not, is a command only after 'run', or before its phase list, a path,

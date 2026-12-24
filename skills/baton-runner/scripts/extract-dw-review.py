@@ -8,7 +8,7 @@ Usage: extract-dw-review.py <workflow-output.json> <dest.json>
 file. The payload is nested differently depending on how the result is
 captured, so this finds it wherever it sits, stamps a stable `F<n>` id on every
 confirmed finding (finding-fixer addresses them by id), writes it verbatim to
-<dest.json>, and prints ONLY what baton-runner-managed's golden rule 2 lets the
+<dest.json>, and prints ONLY what baton-runner's golden rule 2 lets the
 manager read: the verdict, per-lens counts, confirmed findings as
 `F<n> [SEVERITY] title (location)`, refuted titles, any reviewer claim the
 skeptic found wrong, and a grouping hint for the finding-fixer run.

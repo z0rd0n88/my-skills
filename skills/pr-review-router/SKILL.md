@@ -71,7 +71,7 @@ No checkout for a repo means skip it and say so in the summary. Never clone a re
 6. **Never fake a review.** If the main review fails or returns no report, post nothing and push
    nothing for that PR, and list it under "failed" in the summary.
 7. **Run every step in this session; never hand a PR to a subagent.** This session is the
-   manager, as in `baton-runner-managed`, for the same two reasons. `dw-review` and
+   manager, as in `baton-runner`, for the same two reasons. `dw-review` and
    `vista-dw-review` are `Workflow` skills, and a subagent may not be able to run `Workflow`
    (a user-scope `nested-fanout-guard` hook blocks it on some machines, and subagent-of-subagent
    dispatch is not guaranteed anywhere). And a gate can outlast a subagent: its foreground Bash

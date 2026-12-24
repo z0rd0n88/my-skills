@@ -11,7 +11,7 @@ retroactively on historical runs, so a "before" baseline costs nothing.
 
 Accepted per directory (first shape that matches wins):
   - .claude/reviews/pr-<n>/round-<N>.json   (§10.3 step 0a checkpoints)
-  - review-phase-<P>-iter-<N>.md            (baton-runner reports; grouped per phase)
+  - review-phase-<P>-iter-<N>.md            (older baton-runner runs; grouped per phase)
   - round<N>*/*.md  |  round<N>-*.md        (layouts from the retired code-rinse-repeat)
 
 The matcher is the point. Findings are matched across rounds by token-Jaccard
