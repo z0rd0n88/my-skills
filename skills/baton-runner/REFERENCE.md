@@ -101,6 +101,13 @@ Every spawn: no `model:` — inherit the session's, and size `effort` to the uni
 (default `general-purpose`); review and fix units use `general-purpose`. Fill the
 `<...>`.
 
+When you fill a template, add no general rule the unit already loads from its
+own instruction files (user and repo `CLAUDE.md`/`AGENTS.md` and the rules files
+they load), such as a "use absolute paths, no heredocs" line. Add a rule only
+when it is specific to that unit's role or to this run; the template text still
+goes in, with each contract placeholder filled exactly as that template names
+it.
+
 ### Containment contract (append to EVERY unit prompt)
 
 ```
