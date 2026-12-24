@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.." || exit 2
 HEADING='## `-h` / `--help`'
 CEILING=800
 MUST_PASS="skills/multi-agent-review/SKILL.md"
-CARRIED="multi-agent-review multi-agent-review-codex reasoned-review reasoned-review-codex teammate-handoff total-review total-review-scaffold"
+CARRIED="baton-runner multi-agent-review multi-agent-review-codex reasoned-review reasoned-review-codex teammate-handoff total-review total-review-scaffold"
 fail=0
 n=0
 

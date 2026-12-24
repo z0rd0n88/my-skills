@@ -5,6 +5,39 @@ description: Builds an ordered list of specs, PRDs or issues phase by phase in t
 
 # baton-runner
 
+## `-h` / `--help`
+
+If the argument text (trimmed, case-insensitive) is exactly `-h`, `--help`, or
+`help`, output only the block below and stop — do not run any other step in this
+skill.
+
+> **⚠️ Commits, pushes, opens draft PRs, and spawns many subagents** — each phase
+> becomes a stacked draft PR, and a full run can use up to 75 units (subagents plus
+> review and fix workflows). This is a long, resource-heavy run, not a quick
+> one-shot. It merges nothing.
+
+Builds an ordered list of specs, PRDs or issues one phase at a time, in a fresh
+worktree. For each phase a subagent writes the tests and code, and another runs
+the fast gate and checks the acceptance criteria. This session then runs
+`dw-review`, `finding-fixer` and the full gate, and a last subagent writes the
+review record. It asks for your signoff before the first phase, pauses when it
+needs you, and resumes from `STATE.md`. Not for a single quick edit.
+
+| Option | Values | Default | Effect |
+|---|---|---|---|
+| `<phase list>` | ordered specs/PRDs/issues (required) | — | The phases to build, in order. A spec path can be narrowed, e.g. `(phases 1, 2 from §7)`. |
+| Run model | model name | `opus` | Used for every subagent and every review lane in the run. |
+| Work-unit agent | subagent name/type | `general-purpose` | Writes the code. Must support file edits, Bash and the `Skill` tool. Can differ per phase. |
+| Review policy | `one-round` or `max-3` | `one-round` | How many review-and-fix rounds each phase gets. |
+| Global unit budget | integer | `75` | Units used across the run before it pauses to ask you. |
+| Per-phase thrash alarm | integer | `20` | Units used in one phase before it pauses. |
+
+There are no flags for these: say what you want when you start the run or at
+signoff. The choices are kept in `STATE.md`.
+
+Needs `scripts/gate.sh` on `origin/main`, and the skills `baton-pass`,
+`addyosmani-test-driven-development`, `dw-review` and `finding-fixer`.
+
 Builds a list of phases one at a time. Subagents write and check the code; **the
 steps a subagent cannot run — the `dw-review` fan-out, the `finding-fixer` pass
 and the full gate — run in the manager session.**
