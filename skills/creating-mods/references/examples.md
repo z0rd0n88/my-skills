@@ -9,7 +9,7 @@ version: check their README before you copy an API.
 
 | Mod | Pattern |
 |---|---|
-| `mods/compact-courier`, `fraktur-footer`, `github-panel`, `mod-divider`, `next-action-hero` | Desktop slots: `SessionMode`, `AbovePrompt`, `Pane`, `$.ui.status` |
+| `mods/compact-courier`, `github-panel`, `mod-divider`, `next-action-hero` | Desktop slots: `SessionMode`, `AbovePrompt`, `Pane`, `$.ui.status` |
 | `themes/y2chaos`, `themes/erowid` | Themes: `makeColors`, SVG backdrop scene, `style`, fallback without `style`, byte-size test (see `creating-themes`) |
 
 ## claude-mods-skill (BeLazy167)
