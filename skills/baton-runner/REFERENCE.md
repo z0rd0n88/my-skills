@@ -251,7 +251,8 @@ Run by the **manager**, once per phase, after the review baton is written and
 step 4's check passes. It is `dw-review` — or the repo's
 own tuned `<repo>-dw-review` variant when the worktree has one, which wins
 because it carries that repo's lane table and facts. Follow that skill's
-Steps 1–3 and take its Step 3 script as-is with these five deltas. Do not fork
+Steps 1–3 and take its Step 3 script as-is with these five deltas. SKILL step 4's
+check replaces that skill's own `git status` check, which `log.md` would trip. Do not fork
 the script into this file — one copy, no drift.
 
 1. **`REPO`** is the run worktree (read it out of `git worktree list`, never
@@ -446,6 +447,7 @@ RETURN CONTRACT — your final message MUST be exactly these lines:
   VERDICT: <review and closing units only, with the values your prompt gives>
   BATON: <path to the baton-pass file you wrote/updated>
   NOTES: <=3 lines ending in a numeric progress token, e.g. progress=criteria 2/5; files 4
+         Name any file you created that git ignores and the work needs.
 Correctness over speed — take the time to be right.
 RETURN SYNCHRONOUSLY. Never start a background task and never run anything with
 run_in_background: it is killed the moment you return and its output is lost.
@@ -596,6 +598,8 @@ reason for VERDICT: ISSUES; record it as waived.
        [Re-runs:] also <fixer-phase-<N>-r<k>.json paths>. Each covers only the
        findings still open then; for each finding, the last file that rules on
        it decides, and the record says what each file did.
+   [If this phase already has a review record:] overwrite <its path>; never
+   write a second one.
    Name the exact sha. EVERY confirmed finding gets a disposition line; a
    finding present in the review JSON and absent from the record is a
    VERDICT: ISSUES, and so is a BEFORE-MERGE one that is not closed. Closed
@@ -674,10 +678,10 @@ Where the user's guidance goes:
 
 | What paused | Do this with the direction |
 |---|---|
-| Skeptic verdict `BLOCK` | Add it as a house rule and go on to step 6. Don't re-run `dw-review` on unchanged code. |
+| Skeptic verdict `BLOCK` | Add it as a house rule and go on to step 6. Don't re-run `dw-review` on unchanged code. The PR body and the record still say `BLOCK` and quote the direction. |
 | A before-merge finding still open after step 6 | Commit what the writer applied (step 7). Then re-run `finding-fixer` over the open ids only, with the direction as a house rule. Each group's `findings` also points to the last fixer file's `coverage` and `attack`, so a proven bypass isn't ruled `already-handled`. Save to `fixer-phase-<N>-r<k>.json`; never overwrite an earlier file. |
 | Closing `VERDICT: ISSUES`, `issues=code` | Work-unit continuation seeded with the failure baton and the direction, commit, then steps 8 and 9 again. |
-| Closing `VERDICT: ISSUES`, `issues=record` | A fresh closing unit with the direction. |
+| Closing `VERDICT: ISSUES`, `issues=record` | A fresh closing unit with the direction and the path of the existing review record. |
 | A gate that stays red | A fresh fix unit with the failure baton and the direction. |
 | Anything else | Re-run the step that paused, with the failure baton and the direction. |
 

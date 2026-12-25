@@ -168,16 +168,20 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
 
 1. **WORK unit.** `INCOMPLETE` → spawn a continuation seeded only with its baton
    path, until `COMPLETE`. `NEEDS_USER`/`FATAL` → PAUSE.
-2. **M — commit.** The tree was clean before the unit ran, so everything this
-   prints is that unit's work, new files included:
+2. **M — commit.** Run both from the worktree root. The tree was clean before the
+   unit ran, so everything the first prints is that unit's work:
 
    ```bash
    git status --porcelain -uall -- . ':!baton-runner' ':!baton-pass'
+   git status --porcelain --ignored -- . ':!baton-runner' ':!baton-pass' | grep '^!!'
    ```
 
-   `git add` each path it prints, by name. A path that can't be part of the work
-   (build output, a secret) → PAUSE. After the commit the same command must print
-   nothing. **Commit this way after every unit and after `finding-fixer`:** the
+   `git add` each path the first prints, by name. A path that can't be part of the
+   work (build output, a secret) → PAUSE. The second lists what the repo ignores.
+   Caches, dependencies and build output are expected there. A source, test or
+   config file is not: the unit wrote it and the PR would lose it, so add it with
+   `git add -f`. Not sure, or it may hold a secret → PAUSE. After the commit the
+   first command must print nothing. **Commit this way after every unit and after `finding-fixer`:** the
    gate runs on the working tree, so a file you miss still passes the gate and
    then isn't in the PR. Run-state
    files need `git add -f` (REFERENCE → "Audit trail"). One commit per unit:
@@ -195,7 +199,7 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
    Then commit and re-spawn the review unit. The per-phase thrash alarm bounds
    that loop; it did not fire on the reference run.
 4. **M — check the tree.** `dw-review` reviews **committed work
-   only**, so step 2's status command must print nothing before step 5. It leaves
+   only**, so step 2's first command must print nothing before step 5. It leaves
    out the run folders on purpose: `log.md` changes with every action. Never commit
    gate logs or batons, and never delete them.
 5. **M — run `dw-review` yourself** via the `Workflow` tool. Three lanes
@@ -262,14 +266,14 @@ stacked-merge order, any waivers).
 `CLEAN` iff **both**:
 
 - the **full** gate's result matches `full_ok` at the phase HEAD, and
-- the review verdict is `APPROVE` or `MERGE-WITH-FIXES` **and every
-  before-merge item is closed** as step 6 defines it, or the verdict is
-  `NO-FINDINGS` and its scope check passed. The evidence check is the
+- the review verdict is `APPROVE` or `MERGE-WITH-FIXES`, or a `BLOCK` the user has
+  already guided or waived, **and every before-merge item is closed** as step 6
+  defines it; or the verdict is `NO-FINDINGS` and its scope check passed. The evidence check is the
   closing unit's record, which quotes each adjudicator verbatim; the manager
   never reads it.
 
-`BLOCK`, a before-merge item that isn't closed, or a closing `VERDICT: ISSUES`
-→ PAUSE. Never waive on your own; waiving is the user's call at the pause
+A new `BLOCK`, a before-merge item that isn't closed, or a closing
+`VERDICT: ISSUES` → PAUSE. Never waive on your own; waiving is the user's call at the pause
 (REFERENCE → "Failure handling"). An adjudicator overturning a finding —
 before-merge or not — is the workflow working: log it, carry on, and the
 closing unit records it in the review record.
