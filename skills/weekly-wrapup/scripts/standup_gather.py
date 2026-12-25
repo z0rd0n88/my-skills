@@ -21,7 +21,7 @@ import os
 import subprocess
 import sys
 
-DEFAULT_PROJECTS = "/home/alex/Projects/WeeklyWrapup/projects.json"
+DEFAULT_PROJECTS = "/home/alex/projects/WeeklyWrapup/projects.json"
 
 
 def run(args: list[str], cwd: str | None = None) -> str:
