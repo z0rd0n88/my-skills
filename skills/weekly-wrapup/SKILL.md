@@ -21,10 +21,10 @@ If the argument text (trimmed, case-insensitive) is exactly `-h`, `--help`, or
 skill.
 
 > **⚠️ Writes files, files GitHub issues, and can spawn a `wrapup-specs` run** — every
-> invocation writes `/home/alex/Projects/WeeklyWrapup/<isodate>/wrapup.md`, files each new
+> invocation writes `/home/alex/projects/WeeklyWrapup/<isodate>/wrapup.md`, files each new
 > proposal-table row as a `z0rd0n88/ClaudeConfig` issue (label `from-wrapup`, deduped
 > against open ones), runs the `improve-me` harness audit (which writes
-> `~/Projects/Improvements/<isodate>/report.md`), and, via the `wrapup-specs` skill, writes one
+> `~/projects/Improvements/<isodate>/report.md`), and, via the `wrapup-specs` skill, writes one
 > improvement-spec file per flagship project with improvement items — no confirmation prompt,
 > no dry-run.
 
@@ -68,7 +68,7 @@ this skill still runs — it just notes the report's age and proceeds with what 
 ### 2. Gather cross-project standup
 
 #### 2.1 The project list — never hardcode it
-Read `$WEEKLY_WRAPUP_PROJECTS`, defaulting to `/home/alex/Projects/WeeklyWrapup/projects.json`. Every
+Read `$WEEKLY_WRAPUP_PROJECTS`, defaulting to `/home/alex/projects/WeeklyWrapup/projects.json`. Every
 project's canonical `name`, local `path`, and `aliases` come from that file and nowhere else.
 `wrapup-specs` reads the same file for spec filenames, so the two can never disagree.
 
@@ -82,14 +82,14 @@ reports the failure.
 counted in exactly one wrapup. Take the start from the first source that has it:
 
 1. the end time on the `**Window:**` line of the most recent prior `wrapup.md`;
-2. the `finished` time in `/home/alex/Projects/WeeklyWrapup/.last-run-status`, when that line
+2. the `finished` time in `/home/alex/projects/WeeklyWrapup/.last-run-status`, when that line
    starts with `PASS`;
 3. seven days ago, with a note in the wrapup that no earlier window was found.
 
 The window ends now: capture `date -Is` before gathering.
 
 **Gather.** Run `scripts/standup_gather.py`, which sits beside this file (source checkout:
-`/home/alex/Projects/my-skills/skills/weekly-wrapup/scripts/standup_gather.py`):
+`/home/alex/projects/my-skills/skills/weekly-wrapup/scripts/standup_gather.py`):
 
 `python3 <script> --since <window start, ISO 8601 with UTC offset>`
 
@@ -123,7 +123,7 @@ with no account of what produced them.
 ```bash
 python3 - <<'PY'
 import sqlite3, os, json, glob, collections, datetime
-cfg = os.environ.get("WEEKLY_WRAPUP_PROJECTS", "/home/alex/Projects/WeeklyWrapup/projects.json")
+cfg = os.environ.get("WEEKLY_WRAPUP_PROJECTS", "/home/alex/projects/WeeklyWrapup/projects.json")
 projects = json.load(open(cfg))["projects"]
 alias = {a.lower(): p["name"] for p in projects
          for a in [p["name"], os.path.basename(p["path"]), *p["aliases"]]}
@@ -171,8 +171,8 @@ explicit "no activity this week" note for the quiet ones, the window's start and
 captured, and cross-tool counts are captured for each tool or its absence recorded.
 
 ### 3. Write the base wrapup file
-- Get today's ISO date (`date +%F`); `mkdir -p /home/alex/Projects/WeeklyWrapup/<isodate>`.
-- Write `/home/alex/Projects/WeeklyWrapup/<isodate>/wrapup.md`. Directly under the title put
+- Get today's ISO date (`date +%F`); `mkdir -p /home/alex/projects/WeeklyWrapup/<isodate>`.
+- Write `/home/alex/projects/WeeklyWrapup/<isodate>/wrapup.md`. Directly under the title put
   `**Window:** <start> → <end>`, both ISO 8601 with UTC offset: next week's run reads its
   start from this line. Then `## Insights` (full extracted narrative + report date) and
   `## Standup` (full cross-project summary). Under `## Standup`, the git activity comes first
@@ -183,7 +183,7 @@ captured, and cross-tool counts are captured for each tool or its absence record
 there are none.
 
 ### 4. Load last week's wrapup
-- List `/home/alex/Projects/WeeklyWrapup/*/wrapup.md`, excluding the file just created; take the
+- List `/home/alex/projects/WeeklyWrapup/*/wrapup.md`, excluding the file just created; take the
   most recent by the date in its parent directory's name.
 - Found → read it completely.
 - Not found → skip step 5; go to step 6.
@@ -214,12 +214,12 @@ has evidence about the harness, not only about the work.
 
 Invoke the `think-time:improve-me` skill via the `Skill` tool with `--days 7`: the wrapup's window, not
 the skill's monthly default. **Block until it returns.** It runs its signal collector over the
-week's session transcripts and writes `~/Projects/Improvements/<isodate>/report.md`.
+week's session transcripts and writes `~/projects/Improvements/<isodate>/report.md`.
 
 **If the `Skill` tool cannot resolve `think-time:improve-me`** — a paste-invoked headless run resolves no
 skills — read its SKILL.md from disk and follow it directly. It lives in the `think-time` plugin
 (named `ThinkTime` before 2.0.0; the checkout folder kept that name), so try, in order: the
-source checkout `/home/alex/Projects/ThinkTime/ThinkTime/improve-me/skills/improve-me/SKILL.md`,
+source checkout `/home/alex/projects/ThinkTime/ThinkTime/improve-me/skills/improve-me/SKILL.md`,
 then the newest installed copy under either name,
 `ls ~/.claude/plugins/cache/*/{think-time,ThinkTime}/*/improve-me/skills/improve-me/SKILL.md 2>/dev/null | sort -t/ -k9,9V | tail -1`.
 
@@ -283,7 +283,7 @@ Comparison], Harness Audit, Potential GitHub Issues, Next Steps.
 
 ### 10. Generate per-project improvement specs
 Invoke the `wrapup-specs` skill via the `Skill` tool, passing this week's folder
-(`/home/alex/Projects/WeeklyWrapup/<isodate>`). **Block until it returns.** It reads the wrapup just
+(`/home/alex/projects/WeeklyWrapup/<isodate>`). **Block until it returns.** It reads the wrapup just
 written and emits one `<Project>-spec.md` per project that has improvement items, into the
 same folder.
 
