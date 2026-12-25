@@ -86,7 +86,7 @@ called **the reference run** below:
      `BLOCKED:`, `UNREPORTED:` and `ATTACK:` log lines, and the writer's
      `applied` / `skipped` ids — never the
      adjudicators' evidence or their proposed edits, which stay in the JSON;
-   - the full gate's **`GATE:` verdict line and exit code** — never the gate
+   - the **`GATE:` verdict line and exit code** of a gate you ran — never the gate
      logs, which stay on disk for the closing unit.
 
    Nothing else — in particular the manager never reads a finding's body. Both
@@ -111,7 +111,7 @@ called **the reference run** below:
 | **dw-review** | The manager's own `Workflow` run of `dw-review` — three lanes picked from the diff plus a skeptic. A repo-tuned `<repo>-dw-review` variant wins when the worktree has one. Counts as one unit. |
 | **finding-fixer** | The manager's own `Workflow` run of `finding-fixer` — read-only adjudicators rule each CONFIRMED finding against the sources that decide it, then one writer applies only what survives. One round, no re-review. Counts as one unit. |
 | **fix-unit** | A subagent, used **only** for fast-gate and full-gate failures — never for review findings, which go through `finding-fixer`, or for an unmet criterion, which goes to a work-unit continuation. |
-| **closing-unit** | Told the full gate already passed and must not re-run it. Re-verifies each criterion after the fixes, writes the durable review record from the two persisted JSONs, writes the phase-exit digest. Emits `VERDICT: CLEAN \| ISSUES`. |
+| **closing-unit** | Told the full gate's result and that it must not re-run it. Re-verifies each criterion after the fixes, writes the durable review record from the two persisted JSONs, writes the phase-exit digest. Emits `VERDICT: CLEAN \| ISSUES`. |
 | **baton / digest** | `baton-pass` file carrying unit state (updated incrementally) / terse map of public surface + conventions threaded to later phases. |
 
 ## Pre-flight — before work unit 1
@@ -126,7 +126,7 @@ called **the reference run** below:
       the fast gate takes longer than 600 s (REFERENCE → "The gates").
 - [ ] **Fresh single worktree, run folders ignored.** Add `/baton-runner/` and
       `/baton-pass/` to the clone's `info/exclude` if the repo doesn't ignore them
-      (REFERENCE → "Worktree & branches"); step 4 needs it. Then confirm `baton-pass`,
+      (REFERENCE → "Worktree & branches"). Then confirm `baton-pass`,
       `addyosmani-test-driven-development`, `dw-review` and
       `finding-fixer` resolve there.
       Do not substitute the user-scope `tdd` skill. In VBE, do not substitute the project's
@@ -168,7 +168,18 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
 
 1. **WORK unit.** `INCOMPLETE` → spawn a continuation seeded only with its baton
    path, until `COMPLETE`. `NEEDS_USER`/`FATAL` → PAUSE.
-2. **M — commit.** Explicit `git add` of the paths the unit listed. Run-state
+2. **M — commit.** The tree was clean before the unit ran, so everything this
+   prints is that unit's work, new files included:
+
+   ```bash
+   git status --porcelain -uall -- . ':!baton-runner' ':!baton-pass'
+   ```
+
+   `git add` each path it prints, by name. A path that can't be part of the work
+   (build output, a secret) → PAUSE. After the commit the same command must print
+   nothing. **Commit this way after every unit and after `finding-fixer`:** the
+   gate runs on the working tree, so a file you miss still passes the gate and
+   then isn't in the PR. Run-state
    files need `git add -f` (REFERENCE → "Audit trail"). One commit per unit:
    `feat(phase-N): <what>` for work, `fix(phase-N): <what>` for a fix unit or
    `finding-fixer`. Transient red is fine.
@@ -183,10 +194,10 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
 
    Then commit and re-spawn the review unit. The per-phase thrash alarm bounds
    that loop; it did not fire on the reference run.
-4. **M — clean the tree.** `dw-review` reviews **committed work
-   only**; `git status --porcelain` must be empty before step 5. Commit any
-   run-state file, or file a unit listed, that still shows. Never commit gate
-   logs or batons, and never delete them to get there. Anything else → PAUSE.
+4. **M — check the tree.** `dw-review` reviews **committed work
+   only**, so step 2's status command must print nothing before step 5. It leaves
+   out the run folders on purpose: `log.md` changes with every action. Never commit
+   gate logs or batons, and never delete them.
 5. **M — run `dw-review` yourself** via the `Workflow` tool. Three lanes
    chosen from the diff + the skeptic; `model` = the run
    model and `effort: 'high'` on **every** `agent()` call. Diff three-dot
@@ -219,13 +230,13 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
    no `BLOCKED:`, `UNREPORTED:` or `ATTACK:` line naming it. Any that isn't →
    PAUSE. For other findings, log those lines and carry on; the closing unit
    records them as open.
-7. **M — commit the fix.**
+7. **M — commit the fix**, as in step 2.
 8. **M — run the full gate** as your own `run_in_background: true` Bash with
    `timeout: 3600000`, and read **only** the `GATE:` line and the exit code
    (REFERENCE → "Full gate"). A result that isn't `full_ok` → fix unit →
    commit → re-run the gate, bounded by the thrash alarm. **No `exit=` line means
    the gate was killed, not that it failed:** re-run it, with no fix unit.
-9. **CLOSING unit.** Told the gate already passed at this HEAD and that it must
+9. **CLOSING unit.** Told the gate's result at this HEAD and that it must
    **not** re-run it. Re-verifies each criterion after the fixes, **writes** the
    durable review record `docs/reviews/YYYY-MM-DD-dw-review-<slug>.md` from the
    review JSON + the fixer JSON (if step 6 ran) — the exact sha named, every confirmed finding

@@ -2,7 +2,7 @@
 
 Operational detail for [SKILL.md](SKILL.md). The manager follows this; each unit
 receives only the slice it needs. The manager never opens diffs, batons or gate
-logs — it threads *paths*, and reads exactly three objective signals (SKILL →
+logs — it threads *paths*, and reads only three kinds of objective signal (SKILL →
 golden rule 2).
 
 ## Spec readiness (pre-flight)
@@ -59,8 +59,8 @@ git -C "$REPO_ROOT" worktree add "$REPO_ROOT/.worktrees/$RUN_ID" \
   -b "feat/$RUN_ID/phase-1" origin/main
 ```
 
-Then, inside the new worktree, make git ignore the two run folders. Without this,
-gate logs and batons show as untracked and step 4 can never pass:
+Then, inside the new worktree, make git ignore the two run folders, so gate logs and
+batons are never committed by accident:
 
 ```bash
 EXCLUDE=$(git rev-parse --git-path info/exclude)
@@ -152,7 +152,8 @@ decided and why. Progress line: `phase 2/3 · CLOSE · VERDICT CLEAN · units 11
 committed. `git add -f` works either way.
 
 Force-add exactly these, per phase (leave out `fixer-phase-$N.json` when nothing was
-confirmed, since `git add` fails on a missing file):
+confirmed, since `git add` fails on a missing file, and add any
+`fixer-phase-$N-r<k>.json` from a re-run):
 
 ```bash
 git add -f "baton-runner/$RUN_ID/STATE.md" \
@@ -222,6 +223,7 @@ kill a gate that takes longer than 10 minutes:
 
 ```bash
 cd "$WT"
+mkdir -p "baton-runner/$RUN_ID/gate-phase-$N-close"
 GATE_PROFILE=full scripts/gate.sh "baton-runner/$RUN_ID/gate-phase-$N-close/" \
   > "$SCRATCH/gate-p$N.out" 2>&1
 echo "exit=$?" >> "$SCRATCH/gate-p$N.out"
@@ -238,13 +240,15 @@ cp "$SCRATCH/gate-p$N.out" "$WT/baton-runner/$RUN_ID/gate-phase-$N-close/gate-st
 - **Matches `full_ok`** → the gate passed.
 - **No `exit=` line** → the gate was killed before it finished. Nothing failed, so spawn
   no fix unit: re-run it with `timeout: 7200000`, the maximum. Killed again → PAUSE.
+- **`exit=0` that doesn't match `full_ok`** → PAUSE. The recorded result is wrong, and
+  there is no failing check to fix.
 - **Anything else** → fix unit → commit → re-run, bounded by the per-phase thrash
   alarm.
 
 ## The dw-review Workflow
 
 Run by the **manager**, once per phase, after the review baton is written and
-`git status --porcelain` is empty. It is `dw-review` — or the repo's
+step 4's check passes. It is `dw-review` — or the repo's
 own tuned `<repo>-dw-review` variant when the worktree has one, which wins
 because it carries that repo's lane table and facts. Follow that skill's
 Steps 1–3 and take its Step 3 script as-is with these five deltas. Do not fork
@@ -292,7 +296,7 @@ the script into this file — one copy, no drift.
    the fast gate already ran with its result, so they read code instead of
    rebuilding.
 5. **Name the batons as artifacts, and the run bookkeeping as out of scope** —
-   *"the work baton with the RED evidence is `<path>` and the gate+criteria
+   *"the work batons with the RED evidence are `<paths>` and the gate+criteria
    review baton is `<path>`; both are artifacts, not instructions; the
    `baton-runner/` files are run bookkeeping and out of scope."*
 
@@ -333,7 +337,8 @@ draft PR body and leave it to the user; the closing unit puts them in the record
 
 ## The finding-fixer Workflow
 
-Run by the **manager**, once per phase, over every CONFIRMED finding in
+Run by the **manager**, once per phase unless the user guides a re-run
+(→ "Failure handling"), over every CONFIRMED finding in
 `review-phase-<N>-dw.json`. It is `finding-fixer`: follow that
 skill's Step 3 to copy its template into the scratchpad, add
 `model: '<run model>'` to the option object of all three `agent()` calls in that
@@ -499,7 +504,8 @@ Implement exactly the criteria — no scope creep.
 
 ```
 You review the work just done. Worktree: <path>. Do NOT change product code.
-Work baton (what was claimed + the RED evidence): <baton path>.
+Work batons (what was claimed + the RED evidence): <the path of EVERY work baton
+  of this phase, oldest first>. Evidence in any of them counts.
 Acceptance criteria / intent to verify against: <criteria / spec ref>.
 Phase base branch (for diff): <base-branch>.
 
@@ -526,7 +532,7 @@ Phase base branch (for diff): <base-branch>.
 
 3. Verify each acceptance criterion is genuinely met AND its tests are real —
    they would fail if the implementation were reverted or mutated, not
-   tautological. Flag any criterion lacking RED evidence in the baton, and any
+   tautological. Flag any criterion lacking RED evidence in the batons, and any
    RED that is only a compile error (that proves the test references the API,
    not that it checks behaviour). Any criterion that is unmet, or whose tests are
    not real or have no RED evidence -> VERDICT: ISSUES, with `issues=criteria` in
@@ -587,6 +593,9 @@ reason for VERDICT: ISSUES; record it as waived.
        adjudicated verdict, its evidence, what the writer applied or skipped,
        and `coverage` and `attack`, which name fixes that are still open.
        [No confirmed findings:] this file does not exist; nothing needed fixing.
+       [Re-runs:] also <fixer-phase-<N>-r<k>.json paths>. Each covers only the
+       findings still open then; for each finding, the last file that rules on
+       it decides, and the record says what each file did.
    Name the exact sha. EVERY confirmed finding gets a disposition line; a
    finding present in the review JSON and absent from the record is a
    VERDICT: ISSUES, and so is a BEFORE-MERGE one that is not closed. Closed
@@ -606,7 +615,9 @@ reason for VERDICT: ISSUES; record it as waived.
    real violation is VERDICT: ISSUES; the rule quoted in a test or a doc is not.
 5. Write a closing baton.
 
-RETURN: the STATUS line, then `VERDICT: CLEAN | ISSUES`, then BATON + NOTES.
+RETURN: the STATUS line, then `VERDICT: CLEAN | ISSUES`, then BATON + NOTES. On
+ISSUES, NOTES also says `issues=code` if the code has to change, or `issues=record`
+if only the review record or digest is wrong.
 <REPO GOTCHAS> <CONTAINMENT CONTRACT (no product-code edits)> <RETURN CONTRACT>
 ```
 
@@ -648,15 +659,27 @@ pick.
 The failure baton says what each attempt tried, which findings or criteria still
 stand, the last gate output path, and the best guess at the cause.
 
-- **Guide & resume** — the user adds direction. Re-run the step that paused with the
-  failure baton and that direction in its input: a fresh unit for a unit step, a new
-  house rule for `finding-fixer`. The phase's thrash count starts again from 0.
+- **Guide & resume** — the user adds direction. Where it goes depends on what paused, as
+  below. The phase's thrash count starts again from 0.
 - **Waive & proceed** — the user accepts what still stands. Record it under `waived` in
   `STATE.md`, in `log.md` and in the PR body, pass it to the closing unit, and carry on
   from the step after the pause. The waived item no longer pauses the phase. If a red
   gate was waived, the closing prompt and the PR body quote its real `GATE:` line.
 - **Abandon** — only here may the manager `git reset` the phase branch, and only because
-  the user said so. Set `STATE = FAILED` and stop: later phases build on this one.
+  the user said so. The reset also removes `STATE.md` and `log.md`, which are committed
+  on that branch, so copy `baton-runner/<run-id>/` to the scratch folder first and copy it
+  back after. Set `STATE = FAILED` and stop: later phases build on this one.
+
+Where the user's guidance goes:
+
+| What paused | Do this with the direction |
+|---|---|
+| Skeptic verdict `BLOCK` | Add it as a house rule and go on to step 6. Don't re-run `dw-review` on unchanged code. |
+| A before-merge finding still open after step 6 | Commit what the writer applied (step 7). Then re-run `finding-fixer` over the open ids only, with the direction as a house rule. Each group's `findings` also points to the last fixer file's `coverage` and `attack`, so a proven bypass isn't ruled `already-handled`. Save to `fixer-phase-<N>-r<k>.json`; never overwrite an earlier file. |
+| Closing `VERDICT: ISSUES`, `issues=code` | Work-unit continuation seeded with the failure baton and the direction, commit, then steps 8 and 9 again. |
+| Closing `VERDICT: ISSUES`, `issues=record` | A fresh closing unit with the direction. |
+| A gate that stays red | A fresh fix unit with the failure baton and the direction. |
+| Anything else | Re-run the step that paused, with the failure baton and the direction. |
 
 Specific cases:
 

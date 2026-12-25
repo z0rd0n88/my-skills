@@ -15,8 +15,8 @@ LOG_DIR="${1:?usage: gate.sh <log-dir>}"
 mkdir -p "$LOG_DIR" || { echo "GATE: FAIL (setup error)"; exit 1; }
 
 # MYPY_TARGET: the path mypy type-checks. Override per-project (e.g. `src/foo`,
-# `src`, `.`); defaults to `src`. Set in the worktree env or via the manager at
-# pre-flight, which records it in STATE.md.
+# `src`, `.`); defaults to `src`. Change the default in your repo's copy of this
+# script, so every run checks the same path.
 MYPY_TARGET="${MYPY_TARGET:-src}"
 
 run() {
