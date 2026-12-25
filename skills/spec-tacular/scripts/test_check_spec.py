@@ -336,13 +336,13 @@ class Breaks(unittest.TestCase):
 
     def test_start_here_command_spellings_fail(self):
         text = GOOD.replace("- Depends on: Phase 1\n", self.REQUIRES_2)
-        for cmd in ("`/my-skills:baton-runner` over §7.", "`/my-skills:baton-runner-managed docs/specs/sync.md`",
+        for cmd in ("`/my-skills:baton-runner` over §7.", "`/my-skills:baton-runner docs/specs/sync.md`",
                     "`my-skills:big-next-job` with this spec as the brief.", "Run baton-runner over every phase in §7.",
                     "Run big-next-job with this spec as the brief.", "`/spec-to-test-development docs/specs/sync.md`",
                     "`/spec-to-test-development docs/specs/sync.md (phases 1 from §7)`", "**/baton-runner** over §7.",
                     "`/baton-runner`   over §7", "`/baton-runner` (phases 1 and Phase 2 from §7)",
                     "`/baton-runner` (phases 1 from §7 and 2)", "`/baton-runner (phases 1, phase 2)`",
-                    "`/baton-runner` (phases 1 from §7), then `/baton-runner-managed` over §7."):
+                    "`/baton-runner` (phases 1 from §7), then `/baton-runner` over §7."):
             with self.subTest(cmd=cmd):
                 self.assertFails(text.replace("`/baton-runner` over §7.", cmd), "build-plan", "in one command")
 
@@ -474,7 +474,7 @@ class Breaks(unittest.TestCase):
 
     def test_start_here_without_a_command_fails(self):
         for cmd in ("Build it.", "one worktree per phase with the Agent tool (phases 1 from §7).",
-                    "run the baton runner over every phase."):
+                    "run the baton runner over every phase.", "`/baton-runner-managed` over §7."):
             with self.subTest(cmd=cmd):
                 self.assertFails(gate_phase_2(GOOD).replace(PARTIAL_START, cmd + " Phase 2 is gated on Q-1."),
                                  "build-plan", "no Start here command runs Phase 1")
