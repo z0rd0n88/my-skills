@@ -11,7 +11,8 @@ confirmed finding (finding-fixer addresses them by id), writes it verbatim to
 <dest.json>, and prints ONLY what baton-runner's golden rule 2 lets the
 manager read: the verdict, per-lens counts, confirmed findings as
 `F<n> [SEVERITY] title (location)`, refuted titles, any reviewer claim the
-skeptic found wrong, and a grouping hint for the finding-fixer run.
+skeptic found wrong, the questions only the author can answer, and a grouping
+hint for the finding-fixer run.
 
 `verdict: NO-FINDINGS` means the skeptic never ran. It is not an approval.
 """
@@ -67,6 +68,13 @@ def group_by_dir(confirmed):
     return groups
 
 
+def report_questions(payload):
+    pending = payload.get("pendingQuestions") or []
+    print("pending questions: {}".format(len(pending)))
+    for item in pending:
+        print("  {}".format(item["question"]))
+
+
 def report_no_findings(payload):
     print("verdict: NO-FINDINGS — the skeptic never ran. NOT an approval.")
     print("ref: {}   sha: {}".format(payload.get("ref"), payload.get("sha")))
@@ -83,13 +91,18 @@ def report_no_findings(payload):
                 "    ^ empty `checked` is the tell that the scope was wrong "
                 "(a lane whose git diff failed still returns a clean result)"
             )
+    print("confirmed: 0")
+    report_questions(payload)
 
 
 def report_verified(payload):
     verified = payload["verified"]
     print(
         "verdict: {}   ref: {}   sha: {}".format(
-            verified["verdict"], payload.get("ref"), payload.get("sha")
+            # dw-review lowers an APPROVE here while questions are pending.
+            payload.get("verdict") or verified["verdict"],
+            payload.get("ref"),
+            payload.get("sha"),
         )
     )
     by_lens = ", ".join(
@@ -120,6 +133,8 @@ def report_verified(payload):
     for claim in wrong:
         print("  {}".format(claim))
 
+    report_questions(payload)
+
     residual = verified.get("residualRisk") or []
     print(
         "residualRisk: {} entries — in the JSON; the closing unit copies them "
@@ -142,9 +157,11 @@ def selftest():
         "ref": "origin/main",
         "sha": "abc1234",
         "rawCount": 9,
+        "verdict": "MERGE-WITH-FIXES",
+        "pendingQuestions": [{"question": "q1", "disposition": "PENDING"}],
         "byLens": [{"lens": "api", "n": 9}],
         "verified": {
-            "verdict": "MERGE-WITH-FIXES",
+            "verdict": "APPROVE",
             "confirmed": [
                 {
                     "severity": "HIGH",
@@ -183,16 +200,22 @@ def selftest():
     assert "  F1 [HIGH] BEFORE-MERGE a  (src/a/One.kt:12)" in text, text
     assert "  F3 [MEDIUM] c  (CLAUDE.md:9)" in text, text
     assert "refuted: 1" in text and "checkedClaimsThatAreWrong: 1" in text, text
+    assert "pending questions: 1\n  q1\n" in text, text
     assert "grouping hint (2 dirs" in text and "  F1, F2  src/a" in text, text
 
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         report_no_findings(
-            {"verdict": "NO-FINDINGS", "reviews": [{"lens": "api", "checked": []}]}
+            {
+                "verdict": "NO-FINDINGS",
+                "reviews": [{"lens": "api", "checked": []}],
+                "pendingQuestions": [{"question": "q2"}],
+            }
         )
     text = out.getvalue()
     assert "NOT an approval" in text, text
     assert "empty `checked` is the tell" in text, text
+    assert "confirmed: 0\npending questions: 1\n  q2\n" in text, text
 
     # A dead skeptic must exit, not crash and not print a report. The raw payload
     # is still written first, so the run is recoverable.

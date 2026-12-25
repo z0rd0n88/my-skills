@@ -59,6 +59,20 @@ git -C "$REPO_ROOT" worktree add "$REPO_ROOT/.worktrees/$RUN_ID" \
   -b "feat/$RUN_ID/phase-1" origin/main
 ```
 
+Then, inside the new worktree, make git ignore the two run folders. Without this,
+gate logs and batons show as untracked and step 4 can never pass:
+
+```bash
+EXCLUDE=$(git rev-parse --git-path info/exclude)
+mkdir -p "$(dirname "$EXCLUDE")"
+for d in baton-runner baton-pass; do
+  git check-ignore -q "$d/x" || echo "/$d/" >> "$EXCLUDE"
+done
+```
+
+That file is local to the clone and is never committed. The leading `/` matters: it
+keeps a folder such as `skills/baton-runner/` visible.
+
 Phases share one linear, accumulating history in that single worktree — phase N
 sees phase N-1's code because the files are physically there. Stacked branches
 are labels on that history:
@@ -75,10 +89,11 @@ gh pr create --draft --base "$PREV_BRANCH" --head "feat/$RUN_ID/phase-$N" \
   --body-file "$BODY"
 ```
 
-The body states: machine-gated (`GATE: PASS profile=full`) + agent-reviewed
+The body states: machine-gated (the full gate's own `GATE:` line) + agent-reviewed
 (`dw-review`, skeptic verdict + confirmed count) + adjudicated-fix
-(`finding-fixer`, applied / refuted counts); **not yet human-reviewed**; and the
-issue link.
+(`finding-fixer`, applied / refuted counts, or "nothing to fix"); **not yet
+human-reviewed**; every pending review question; anything the user waived; and
+the issue link.
 
 **Use `Closes #<issue>` when the phase maps to exactly one issue.** An earlier
 version used `Refs`, so VBE #608, #613 and #614 had to be closed by hand after their
@@ -106,9 +121,10 @@ current_baton: <path>
 units_used: <n>
 pause_reason: <text or ->
 budgets: { global_ceiling: 75, phase_thrash: 20, bail_calls: 50, bail_files: 10 }
-model: opus              # the run model — every Agent spawn AND every agent() in the Workflow
-gate_profiles: yes       # no = scripts/gate.sh ignores GATE_PROFILE and always runs everything
-review_policy: one-round # or max-3; one-round = one finding-fixer run over every CONFIRMED finding, no re-review
+model: opus              # the run model — every Agent spawn AND every agent() in both Workflows
+fast_ok: "exit 2, GATE: PARTIAL profile=fast"   # a passing fast run; VBE's values shown
+full_ok: "exit 0, GATE: PASS profile=full"      # a passing full run
+gate_slow: no            # yes = the fast gate takes longer than 600 s
 scratch: <abs scratchpad dir>   # holds gw.sh, the gate stdout captures, the workflow scripts
 house_rules: baton-runner/<run-id>/house-rules.md   # finding-fixer's houseRules input
 phases:
@@ -121,6 +137,7 @@ phases:
     units: <n>  state: DONE
     head: <sha>  gate: PASS full @ <sha>  skeptic: APPROVE @ <sha>
     fixer: N confirmed, M applied, K overturned at adjudication
+    waived: <what the user accepted, or ->
 ```
 
 `log.md` — append-only, one UTC-stamped line per action (spawn, return status,
@@ -130,10 +147,12 @@ decided and why. Progress line: `phase 2/3 · CLOSE · VERDICT CLEAN · units 11
 
 ## Audit trail — force-added, not committed by default
 
-`baton-runner/` is **gitignored** in VBE (`.gitignore:53`). Do not un-ignore it and do
-not assume the directory is committed. `git add -f` works either way.
+`baton-runner/` is ignored, by the repo's `.gitignore` or by pre-flight's
+`info/exclude` entry. Do not un-ignore it and do not assume the directory is
+committed. `git add -f` works either way.
 
-Force-add exactly these, per phase:
+Force-add exactly these, per phase (leave out `fixer-phase-$N.json` when nothing was
+confirmed, since `git add` fails on a missing file):
 
 ```bash
 git add -f "baton-runner/$RUN_ID/STATE.md" \
@@ -147,7 +166,7 @@ git add -f "baton-runner/$RUN_ID/STATE.md" \
 
 The gate **log directories** stay local — they are bulk and reproducible, and
 only the captured stdout (the verdict line and the per-check summary) is worth
-carrying. Batons are under `baton-pass/`, which is gitignored as well — nothing there
+carrying. Batons are under `baton-pass/`, which is ignored the same way — nothing there
 is committed; copy a baton the next session needs into the primary checkout's
 `baton-pass/` before the worktree is removed.
 
@@ -156,15 +175,30 @@ is committed; copy a baton the next session needs into the primary checkout's
 `scripts/gate.sh` is committed and fixed, so every run checks the same things.
 Change its checks in a reviewed PR, never in a unit's prompt.
 
-**A repo without gate profiles** (`gate_profiles: no`) ignores `GATE_PROFILE` and
-runs everything each time. There, exit 0 / `GATE: PASS` is the good outcome of the
-fast-gate step and the fixer's `verify` as well as the full gate, and exit 2 does
-not occur. Fill the unit prompts below to match. If that gate takes longer than 600 s, the
-manager runs it for the review unit the way it runs the full gate.
+**What counts as a pass differs by repo**, so pre-flight records it in `STATE.md` and
+every step compares against that, never against a fixed exit code:
 
-With profiles, there are two profiles and two owners. The verdict contract is
-exit `0` = `GATE: PASS`, `2` = `GATE: PARTIAL`, `1` = `GATE: FAIL`, each token
-unique so a naive grep cannot confuse them.
+| Repo | `fast_ok` | `full_ok` |
+|---|---|---|
+| VBE | `exit 2, GATE: PARTIAL profile=fast` | `exit 0, GATE: PASS profile=full` |
+| Ignores `GATE_PROFILE`, like this skill's `scripts/gate.sh` | `exit 0, GATE: PASS` | `exit 0, GATE: PASS` |
+| Anything else | what its script gives when every check passes | same |
+
+A run is green only when **both** the exit code and the `GATE:` line match. The exit
+code alone is not enough: `make` exits 2 on a failure, and VBE's fast gate exits 2 on
+success. For a script that prints no `GATE:` line, record and compare the exit code
+only.
+
+**A fast gate over 600 s** (`gate_slow: yes`) cannot run inside a subagent:
+
+- For the review unit, the manager runs it first, in the background as in "Full gate"
+  below but with `GATE_PROFILE=fast` and the step 3 log folder, and fills in the
+  second form of the review prompt's step 1.
+- For the fixer's `verify`, use a shorter command, such as the tests for the files
+  named in the findings. Step 8 runs everything.
+
+If a review unit returns `INCOMPLETE` because the gate passed 600 s, set
+`gate_slow: yes` and do the same.
 
 ### Fast gate — the review unit, foreground
 
@@ -172,9 +206,8 @@ unique so a naive grep cannot confuse them.
 GATE_PROFILE=fast scripts/gate.sh baton-runner/<run-id>/gate-phase-<N>-iter-<k>/
 ```
 
-In VBE, `fast` runs the Gradle checks only and **can never exit 0**. Exit 2 /
-`GATE: PARTIAL profile=fast` is the expected good outcome; exit 1 is `ISSUES`. It
-fits inside a subagent's 600 s foreground ceiling.
+In VBE, `fast` runs the Gradle checks only and **can never exit 0**; `GATE: PARTIAL`
+is its good outcome. It fits inside a subagent's 600 s foreground ceiling.
 
 ### Full gate — the manager, backgrounded
 
@@ -184,7 +217,8 @@ foreground caps at 600 s and a subagent's backgrounded task is killed the moment
 the unit returns.
 
 Run it as the manager's own Bash call with `run_in_background: true` and
-`timeout: 600000`:
+`timeout: 3600000`. The timeout applies to background calls too, so 600000 would
+kill a gate that takes longer than 10 minutes:
 
 ```bash
 cd "$WT"
@@ -201,8 +235,11 @@ grep -E '^(GATE:|exit=)' "$SCRATCH/gate-p$N.out"
 cp "$SCRATCH/gate-p$N.out" "$WT/baton-runner/$RUN_ID/gate-phase-$N-close/gate-stdout.log"
 ```
 
-`GATE: PASS profile=full` with `exit=0` is the only pass. Anything else → fix
-unit → commit → re-run, bounded by the per-phase thrash alarm.
+- **Matches `full_ok`** → the gate passed.
+- **No `exit=` line** → the gate was killed before it finished. Nothing failed, so spawn
+  no fix unit: re-run it with `timeout: 7200000`, the maximum. Killed again → PAUSE.
+- **Anything else** → fix unit → commit → re-run, bounded by the per-phase thrash
+  alarm.
 
 ## The dw-review Workflow
 
@@ -239,9 +276,12 @@ the script into this file — one copy, no drift.
    ```
 
    ```javascript
-   { label: 'verify:skeptic', phase: 'Verify', agentType: 'critical-thinking',
+   { label: 'verify:skeptic', phase: 'Verify', agentType: SKEPTIC_AGENT,
      model: '<run model>', effort: 'high', schema: { /* unchanged */ } }
    ```
+
+   Fill `SKEPTIC_AGENT` as the script's own comment says: `critical-thinking` if the
+   repo ships that agent, else `general-purpose`.
 
    This is the one place effort *is* settable — a session cannot set its own.
 4. **Write `WHAT IT DOES` and the three lane briefs per phase.** A generic brief
@@ -278,16 +318,27 @@ python3 <this skill's folder>/scripts/extract-dw-review.py \
 
 `verdict: NO-FINDINGS` means the skeptic **never ran** (the script returns early
 before the Verify phase). It is not an approval and it has no confirmed, refuted
-or spot-check lists. Treat it as a scope failure to investigate — an unfetched
+or spot-check lists. **Check the scope before you accept it**, because an unfetched
 ref makes every lane's `git diff` fail while a schema'd agent still returns a
-well-formed empty result — not as a clean phase.
+well-formed empty result:
+
+- `git diff --stat <base>...<phase branch>` lists files, and
+- the extractor shows `checked` above 0 for every lane.
+
+Both hold → the review really found nothing. Skip steps 6 and 7 and go on to the full
+gate. Either fails → PAUSE.
+
+`pending questions` are the ones only the author can answer. List each one in the
+draft PR body and leave it to the user; the closing unit puts them in the record too.
 
 ## The finding-fixer Workflow
 
 Run by the **manager**, once per phase, over every CONFIRMED finding in
 `review-phase-<N>-dw.json`. It is `finding-fixer`: follow that
-skill's Step 3 to copy its template into the scratchpad, then call `Workflow`
-with `scriptPath` and `args`. Do not fork the template into this file.
+skill's Step 3 to copy its template into the scratchpad, add
+`model: '<run model>'` to the option object of all three `agent()` calls in that
+copy, then call `Workflow` with `scriptPath` and `args`. Do not fork the template
+into this file.
 
 ### The four args
 
@@ -295,25 +346,24 @@ with `scriptPath` and `args`. Do not fork the template into this file.
 |---|---|
 | `cwd` | the run worktree, absolute — read it out of `git worktree list`, never reconstruct it |
 | `houseRules` | the pre-flight `house-rules.md` block, **plus** every judgement call you have already decided stated as decided, **plus** the two rules below |
-| `verify` | `cd <worktree> && GATE_PROFILE=fast scripts/gate.sh baton-runner/<run-id>/gate-phase-<N>-fixer/` |
+| `verify` | `cd <worktree> && GATE_PROFILE=fast scripts/gate.sh baton-runner/<run-id>/gate-phase-<N>-fixer/`; with `gate_slow: yes`, a shorter command (→ "The gates") |
 | `groups` | 2–4 groups of `F<n>` ids, batched by the path prefix in their `location` |
 
 Two house rules this runner adds, because the writer cannot know them (leave out the
-second when `gate_profiles: no`):
+second when a passing `verify` exits 0):
 
 ```
 A fix for a finding about TEST STRENGTH is not done until it is mutation-proven:
 show the mutation the old test survived and the new one catches. A test that
 passes with the thing it names deleted is worse than no test.
-The verification command exits 2 on success (GATE: PARTIAL profile=fast) because
-that profile runs the Gradle checks only. Exit 1 is the only failure. Never
-chase exit 0 — this profile cannot reach it.
+The verification command passes with <fast_ok>, not with exit 0. Any other result
+is a failure. Never chase exit 0.
 ```
 
 `verify` is the fast gate because the full profile cannot finish inside a
 subagent. That meets finding-fixer Step 1's "nothing broke" bar but not its "a
 correct input still passes" one — no case drives a newly-rejected valid input.
-Step 8's full gate, with its gateway smoke test, is the deferred substitute.
+Step 8's full gate (in VBE, with its gateway smoke test) is the deferred substitute.
 
 ### Groups are pointers, not findings
 
@@ -338,10 +388,21 @@ four groups you are paying agents to re-read the same files.
 
 Save the Workflow output the same way as the review result, to
 `baton-runner/<run-id>/fixer-phase-<N>.json`. Read only the `F<n>=<verdict>`
-line the script logs, its `INCOMPLETE:` and `Discarded edits from` lines, and
+line the script logs, the log lines below, and
 the writer's `applied` / `skipped` ids. The evidence,
 the proposed edits and the verbatim `verify` output stay in the JSON for the
 closing unit.
+
+| Log line | Meaning | A before-merge finding it names |
+|---|---|---|
+| `BLOCKED:` | an edit was withheld because of its target file | still open → PAUSE |
+| `UNREPORTED:` | the writer never said whether it applied the edit | still open → PAUSE |
+| `ATTACK:` | a fresh agent got past an applied fix, or the fix broke something | still open → PAUSE |
+| `Discarded edits from` | edits on a verdict that may not carry them were dropped | go by its verdict |
+| `INCOMPLETE:` | an agent returned nothing | → "Failure handling" |
+
+A finding that isn't before-merge stays open too, but doesn't pause the phase. The
+closing unit records it.
 
 **Skip the skill's Step 4.** It tells the caller to read the diff and re-run
 `verify`; the manager may do neither. The full gate re-runs everything at the
@@ -377,6 +438,7 @@ If you need anything outside this contract, return STATUS: NEEDS_USER and stop.
 ```
 RETURN CONTRACT — your final message MUST be exactly these lines:
   STATUS: COMPLETE | INCOMPLETE | NEEDS_USER | FATAL
+  VERDICT: <review and closing units only, with the values your prompt gives>
   BATON: <path to the baton-pass file you wrote/updated>
   NOTES: <=3 lines ending in a numeric progress token, e.g. progress=criteria 2/5; files 4
 Correctness over speed — take the time to be right.
@@ -441,16 +503,20 @@ Work baton (what was claimed + the RED evidence): <baton path>.
 Acceptance criteria / intent to verify against: <criteria / spec ref>.
 Phase base branch (for diff): <base-branch>.
 
-1. Run, in the FOREGROUND:
+1. [gate_slow: no] Run, in the FOREGROUND with `timeout: 600000`:
      GATE_PROFILE=fast scripts/gate.sh baton-runner/<run-id>/gate-phase-<N>-iter-<k>/
-   Read the exit code:
-     2 -> `GATE: PARTIAL profile=fast`. This is the EXPECTED good outcome: fast
-          runs the Gradle checks only and can never exit 0. VERDICT: GATE-OK.
-     1 -> `GATE: FAIL`. VERDICT: ISSUES. Record the failing checks and their log
-          paths as findings; no deep review is warranted on broken code.
-     0 -> [gate_profiles: yes] impossible for this profile; report it as FATAL.
-          [gate_profiles: no] `GATE: PASS`, the good outcome. VERDICT: GATE-OK.
-   The manager runs the full profile itself later — do NOT run it, and do not
+   [gate_slow: yes] The gate already ran, so do NOT run it. Its result was
+     <exit code + GATE: line>; its logs are in <log folder>.
+   A passing run of this gate gives exactly: <fast_ok from STATE.md>.
+     Matches (exit code AND line) -> the gate is green. Go on to steps 2-4.
+     Exit 0, or a GATE: line other than FAIL, that does NOT match -> the recorded
+          result is wrong. Return STATUS: NEEDS_USER and quote both.
+     Stopped at 600 s, no exit code -> STATUS: INCOMPLETE; say the gate needs
+          more than 600 s.
+     Anything else -> VERDICT: ISSUES, with `issues=gate` in NOTES. Record the
+          failing checks and their log paths as findings and skip step 3; no deep
+          review is warranted on broken code.
+   The manager runs the full gate itself later — do NOT run it, and do not
    background anything.
 
 2. Do NOT run /dw-review, /finding-fixer, /multi-agent-review, or the Workflow
@@ -462,7 +528,10 @@ Phase base branch (for diff): <base-branch>.
    they would fail if the implementation were reverted or mutated, not
    tautological. Flag any criterion lacking RED evidence in the baton, and any
    RED that is only a compile error (that proves the test references the API,
-   not that it checks behaviour).
+   not that it checks behaviour). Any criterion that is unmet, or whose tests are
+   not real or have no RED evidence -> VERDICT: ISSUES, with `issues=criteria` in
+   NOTES, and the baton says what is missing for each. All met ->
+   VERDICT: GATE-OK.
 
 4. Flag every newly added dependency for the user's visibility.
 
@@ -472,8 +541,9 @@ RETURN: the STATUS line, then `VERDICT: GATE-OK | ISSUES`, then BATON + NOTES.
 
 ### Fix unit — gate failures only
 
-Review findings do **not** come here; they go through `finding-fixer`. This unit
-exists for a red gate, where the failing check names its own fix and there is
+Review findings do **not** come here; they go through `finding-fixer`. Nor does an
+unmet criterion: that goes to a work-unit continuation seeded with the review baton.
+This unit exists for a red gate, where the failing check names its own fix and there is
 nothing to adjudicate.
 
 ```
@@ -498,11 +568,13 @@ background anything.
 ```
 You close the phase. Worktree: <path>. Do NOT change product code.
 
-THE FULL GATE HAS ALREADY PASSED at <sha>: `GATE: PASS profile=full`, exit 0.
+THE FULL GATE HAS ALREADY RUN at <sha>: <its GATE: line and exit code>.
 Its logs are in baton-runner/<run-id>/gate-phase-<N>-close/ and its stdout in
-gate-stdout.log. DO NOT re-run the gate under any profile — it takes 10-20
-minutes, it cannot finish inside your Bash ceiling, and it has already answered.
+gate-stdout.log. DO NOT re-run the gate under any profile — it may not
+finish inside your Bash ceiling, and it has already answered.
 Read the logs if you need detail.
+WAIVED BY THE USER: <what they accepted, or "nothing">. A waived item is not a
+reason for VERDICT: ISSUES; record it as waived.
 
 1. Re-verify each acceptance criterion against the tree AS IT NOW STANDS, after
    the review fixes. The criteria: <criteria list>. A criterion that the fixes
@@ -512,11 +584,15 @@ Read the logs if you need detail.
      baton-runner/<run-id>/review-phase-<N>-dw.json   — the findings and the
        skeptic's verdict, refutations, wrong claims and residual risk;
      baton-runner/<run-id>/fixer-phase-<N>.json       — each finding's
-       adjudicated verdict, its evidence, what the writer applied or skipped.
+       adjudicated verdict, its evidence, what the writer applied or skipped,
+       and `coverage` and `attack`, which name fixes that are still open.
+       [No confirmed findings:] this file does not exist; nothing needed fixing.
    Name the exact sha. EVERY confirmed finding gets a disposition line; a
    finding present in the review JSON and absent from the record is a
-   VERDICT: ISSUES, and so is a BEFORE-MERGE one the fixer left `unresolved`
-   or `skipped`. A non-before-merge one gets its line and the run carries on.
+   VERDICT: ISSUES, and so is a BEFORE-MERGE one that is not closed. Closed
+   means ruled `refuted` or `already-handled`, or ruled `fix-here` and applied
+   with nothing in `coverage` or `attack.bypasses` naming it. A
+   non-before-merge one gets its line and the run carries on.
    You both write and check this record, so report the number of `### F<n>`
    disposition headings you wrote in NOTES as `dispositions=<n>`.
    Copy the skeptic's summary and the residual-risk list VERBATIM — they are
@@ -545,12 +621,17 @@ the durable artifact; both JSONs are run bookkeeping. Shape:
 | `# dw-review — \`<branch>\` (<what it is>)` | title |
 | Header bullets | **Target** (branch + what + issue link + what it is stacked on) · **Commit reviewed** (the full `sha`, not the branch name) · **Date** and skill, with the workflow run id · **Lanes** (per-lens raw counts, merges, confirmed count) · **Disposition** (what was applied, what was deferred and why) |
 | `## Verdict: <verdict>` | the skeptic's `summary` **verbatim**, in quotes |
-| `## Confirmed findings` | one `### <F<n>> <SEVERITY> — <title>` per confirmed finding, most severe first; the `location` line; the failure path in prose; then its disposition from the fixer JSON — **`**Applied:**`** what changed, from the writer's `summary` · **`**Overturned (refuted \| already-handled):**`** the adjudicator's quoted evidence · **`**Annotated (real-but-decided-elsewhere):**`** the risk, the decision that owns it, and who owns that · **`**Open (unresolved \| skipped):**`** what is still missing |
+| `## Confirmed findings` | one `### <F<n>> <SEVERITY> — <title>` per confirmed finding, most severe first; the `location` line; the failure path in prose; then its disposition from the fixer JSON — **`**Applied:**`** what changed, from the writer's `summary` · **`**Overturned (refuted \| already-handled):**`** the adjudicator's quoted evidence · **`**Annotated (real-but-decided-elsewhere):**`** the risk, the decision that owns it, and who owns that · **`**Open (unresolved \| skipped \| blocked \| unreported \| bypassed):**`** what is still missing, with the attack's input and output for a bypass · **`**Waived by the user:**`** what they accepted. None confirmed → keep the heading and say so |
 | `## What the fixes now reject` | every adjudicator `rejectsValidInput` answer that is not "none", with the document that teaches a human to produce that input. All-"none" still gets the heading and a sentence — the question was asked and answered. Nothing in the fixer run executes a rejected input, so these are claims the full gate has not contradicted, not test results — say so |
 | `## Refuted: <n>` | each refuted title + the skeptic's reason; `0` still gets the heading and a sentence |
 | `## Checked claims that were wrong: <n>` | `checkedClaimsThatAreWrong`; `0` means the skeptic looked and they held — say that |
 | `## Residual risk (…verbatim)` | `residualRisk`, in the lanes' own words, not summarized |
-| `## Verification after the fixes` | the fixer's `verification` output verbatim, then the full gate's `GATE:` line and sha |
+| `## Open questions` | every `pendingQuestions` entry, plus each `verified.openQuestions` one marked `ANSWERED` with its note; none → say so |
+| `## Verification after the fixes` | the fixer's `verification` output verbatim (or "nothing to fix"), then the full gate's `GATE:` line and sha |
+
+**After `NO-FINDINGS`** no skeptic ran. Write `## Verdict: NO-FINDINGS`, say so there and
+under the refuted and wrong-claims headings, and take the residual risk from each
+lane's `notExamined`.
 
 The empty lists are not optional. A record with no `Refuted` and no
 `Residual risk` heading reads as "this diff is clean" when what happened was
@@ -561,26 +642,39 @@ The empty lists are not optional. A record with no `Refuted` and no
 Preserve everything (no autonomous `git reset`,
 branch deletion or force-anything), write a failure baton, **copy it into the primary
 checkout's `baton-pass/` before any `git worktree remove`** (the directory is gitignored,
-so removal deletes it silently), and offer the user three choices: **guide & resume**
-/ **waive & proceed** / **abandon**. Act only on their pick.
+so removal deletes it silently), and offer the user three choices. Act only on their
+pick.
+
+The failure baton says what each attempt tried, which findings or criteria still
+stand, the last gate output path, and the best guess at the cause.
+
+- **Guide & resume** — the user adds direction. Re-run the step that paused with the
+  failure baton and that direction in its input: a fresh unit for a unit step, a new
+  house rule for `finding-fixer`. The phase's thrash count starts again from 0.
+- **Waive & proceed** — the user accepts what still stands. Record it under `waived` in
+  `STATE.md`, in `log.md` and in the PR body, pass it to the closing unit, and carry on
+  from the step after the pause. The waived item no longer pauses the phase. If a red
+  gate was waived, the closing prompt and the PR body quote its real `GATE:` line.
+- **Abandon** — only here may the manager `git reset` the phase branch, and only because
+  the user said so. Set `STATE = FAILED` and stop: later phases build on this one.
 
 Specific cases:
 
-- **Skeptic verdict `BLOCK`**, or `MERGE-WITH-FIXES` with a before-merge item
-  `finding-fixer` left `unresolved` / `real-but-decided-elsewhere` / `skipped`
-  → PAUSE. Never waive on your own.
+- **Skeptic verdict `BLOCK`**, or a before-merge item that isn't closed (SKILL →
+  step 6) → PAUSE. Never waive on your own.
 - **Closing unit `VERDICT: ISSUES`** → PAUSE with its baton; the phase is not
   CLEAN even though the gate passed.
 - **The review JSON is the fixer's only scope.** If it was not persisted, do not
   launch `finding-fixer` from your own memory of the summary — re-run the
   extractor, or resume the workflow with
   `Workflow({ scriptPath, resumeFromRunId })`, which returns finished agents from
-  cache. The same applies in reverse: the closing unit cannot write the record
-  without `fixer-phase-<N>.json`.
+  cache. The same applies in reverse: when there were confirmed findings, the
+  closing unit cannot write the record without `fixer-phase-<N>.json`.
 - **A `finding-fixer` adjudicator that returns nothing** leaves its whole group
   unruled, and the script logs it as `INCOMPLETE: k/n adjudicator(s) returned
   nothing`. Those findings are still open — resume the run, never treat the
-  missing verdicts as refutations.
+  missing verdicts as refutations. If the **attack agent** returned nothing, resume
+  too. If the **writer** did, PAUSE: its edits may be half applied.
 - **A unit that returns early cannot be continued** — `SendMessage` may not be
   loaded. Spawn a fresh unit seeded from its baton path instead, and count it.
 - **`baton-pass/INDEX.md` is not a containment breach.** The `baton-pass` skill
@@ -596,9 +690,8 @@ Specific cases:
 - Docker is unavailable when a full gate that needs it is due.
 - Test infrastructure cannot run at all (not "tests fail" — that is normal work).
 - A unit returns `FATAL`, or `INCOMPLETE` ≥3× with no NOTES progress.
-- The full gate cannot reach exit 0 within the per-phase thrash alarm.
-- The Workflow returns `NO-FINDINGS` and the scope check shows the lanes saw an
-  empty diff.
+- The full gate cannot reach `full_ok` within the per-phase thrash alarm.
+- The Workflow returns `NO-FINDINGS` and its scope check fails.
 - A global or per-phase budget ceiling is hit.
 - `gh pr create` fails, or a merge/rebase conflict needs non-mechanical judgment.
 - Any unit reports it must act outside the containment contract.

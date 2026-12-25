@@ -120,8 +120,8 @@ Three phrasing rules on top of the pattern:
   what the caller sees instead. An AC set of happy paths only means every
   failure branch ships as the implementer's guess.
 - **No criterion waits on a later phase.** One only checkable after a later
-  phase lands belongs to that later phase: `baton-runner`'s review marks a
-  phase CLEAN only when every criterion has a passing test, so it would stall
+  phase lands belongs to that later phase: `baton-runner` closes
+  a phase only when every criterion is met, so it would stall
   the earlier one. The checker FAILs the words "cross-phase" in a criterion,
   and any bracketed marker before its ID but `[constraint]`, `[gated: Q-<n>]` and a checkbox.
 

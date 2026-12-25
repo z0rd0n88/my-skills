@@ -26,9 +26,8 @@ needs you, and resumes from `STATE.md`. Not for a single quick edit.
 | Option | Values | Default | Effect |
 |---|---|---|---|
 | `<phase list>` | ordered specs/PRDs/issues (required) | — | The phases to build, in order. A spec path can be narrowed, e.g. `(phases 1, 2 from §7)`. |
-| Run model | model name | `opus` | Used for every subagent and every review lane in the run. |
+| Run model | model name | `opus` | Used for every subagent and every agent in the review and fix workflows. |
 | Work-unit agent | subagent name/type | `general-purpose` | Writes the code. Must support file edits, Bash and the `Skill` tool. Can differ per phase. |
-| Review policy | `one-round` or `max-3` | `one-round` | How many review-and-fix rounds each phase gets. |
 | Global unit budget | integer | `75` | Units used across the run before it pauses to ask you. |
 | Per-phase thrash alarm | integer | `20` | Units used in one phase before it pauses. |
 
@@ -37,6 +36,8 @@ signoff. The choices are kept in `STATE.md`.
 
 Needs `scripts/gate.sh` on `origin/main`, and the skills `baton-pass`,
 `addyosmani-test-driven-development`, `dw-review` and `finding-fixer`.
+
+## What this is
 
 Builds a list of phases one at a time. Subagents write and check the code; **the
 steps a subagent cannot run — the `dw-review` fan-out, the `finding-fixer` pass
@@ -55,7 +56,8 @@ lives on disk (`baton-runner/<run-id>/`) so a fresh manager session resumes from
 
 ## Why the manager runs these steps
 
-Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619):
+Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619),
+called **the reference run** below:
 
 - **`Workflow` is blocked inside subagents** by the user-scope
   `nested-fanout-guard` hook, so a unit can run neither `dw-review`
@@ -70,7 +72,7 @@ Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619
 1. **Model is a run parameter**, not a constant. Default `opus`; the user may
    override per run (this shape was proven on `fable`). Record it as `model:` in
    `STATE.md` and use the same value for every `Agent` spawn *and* every
-   `agent()` call in the review Workflow. Never mix models within a run.
+   `agent()` call in both Workflows. Never mix models within a run.
 2. **Manager stays lean, with three named exceptions.** Read only each unit's
    short return block (`STATUS`/`VERDICT`/`BATON`/`NOTES`); move *paths*, never
    contents. The three steps the manager now owns are the exceptions:
@@ -78,10 +80,11 @@ Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619
      to `baton-runner/<run-id>/review-phase-<N>-dw.json` and read only the
      extractor's summary (verdict, per-lens counts, confirmed findings as
      `F<n> [SEVERITY] BEFORE-MERGE title (location)`, refuted titles, wrong
-     claims, the residual-risk count and the grouping hint);
+     claims, pending questions, the residual-risk count and the grouping hint);
    - the `finding-fixer` Workflow's **per-finding verdict lines**
-     (`F<n>=<verdict>`), the script's `INCOMPLETE:` and `Discarded edits from`
-     log lines, and the writer's `applied` / `skipped` ids — never the
+     (`F<n>=<verdict>`), the script's `INCOMPLETE:`, `Discarded edits from`,
+     `BLOCKED:`, `UNREPORTED:` and `ATTACK:` log lines, and the writer's
+     `applied` / `skipped` ids — never the
      adjudicators' evidence or their proposed edits, which stay in the JSON;
    - the full gate's **`GATE:` verdict line and exit code** — never the gate
      logs, which stay on disk for the closing unit.
@@ -105,9 +108,9 @@ Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619
 |---|---|
 | **work-unit** | Implements a phase's acceptance criteria via `addyosmani-test-driven-development`, recording the actual RED output as evidence. |
 | **review-unit** | Independent of the implementer. Runs `GATE_PROFILE=fast scripts/gate.sh` in the **foreground** and verifies each criterion + the RED evidence against the diff. Runs **no** fan-out review and **no** `Workflow`. Emits `VERDICT: GATE-OK \| ISSUES`. |
-| **dw-review** | The manager's own `Workflow` run of `dw-review` — three lanes picked from the diff plus a `critical-thinking` skeptic. A repo-tuned `<repo>-dw-review` variant wins when the worktree has one. Counts as one unit. |
+| **dw-review** | The manager's own `Workflow` run of `dw-review` — three lanes picked from the diff plus a skeptic. A repo-tuned `<repo>-dw-review` variant wins when the worktree has one. Counts as one unit. |
 | **finding-fixer** | The manager's own `Workflow` run of `finding-fixer` — read-only adjudicators rule each CONFIRMED finding against the sources that decide it, then one writer applies only what survives. One round, no re-review. Counts as one unit. |
-| **fix-unit** | A subagent, used **only** for fast-gate and full-gate failures — never for review findings, which go through `finding-fixer`. |
+| **fix-unit** | A subagent, used **only** for fast-gate and full-gate failures — never for review findings, which go through `finding-fixer`, or for an unmet criterion, which goes to a work-unit continuation. |
 | **closing-unit** | Told the full gate already passed and must not re-run it. Re-verifies each criterion after the fixes, writes the durable review record from the two persisted JSONs, writes the phase-exit digest. Emits `VERDICT: CLEAN \| ISSUES`. |
 | **baton / digest** | `baton-pass` file carrying unit state (updated incrementally) / terse map of public surface + conventions threaded to later phases. |
 
@@ -116,11 +119,14 @@ Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619
 - [ ] **`scripts/gate.sh` present on `origin/main`.** Absent → stop and tell the
       user to merge the PR that introduces it first. This skill's
       `scripts/gate.sh` is a starting point for a Python repo that uses `uv`.
-- [ ] **Gate profiles** — check whether the repo's `scripts/gate.sh` reads
-      `GATE_PROFILE`, and record `gate_profiles: yes` or `no` in `STATE.md`.
-      With `no`, every run is the full gate and `GATE: PASS`, exit 0, is the
-      good outcome in steps 3 and 8 (REFERENCE → "The gates").
-- [ ] **Fresh single worktree**; confirm `baton-pass`,
+- [ ] **Good gate results** — read the repo's `scripts/gate.sh` and record in
+      `STATE.md` what a passing run gives under each profile: `fast_ok` and
+      `full_ok`, each an exit code plus a `GATE:` line. A script that ignores
+      `GATE_PROFILE` gives the same result for both. Record `gate_slow: yes` if
+      the fast gate takes longer than 600 s (REFERENCE → "The gates").
+- [ ] **Fresh single worktree, run folders ignored.** Add `/baton-runner/` and
+      `/baton-pass/` to the clone's `info/exclude` if the repo doesn't ignore them
+      (REFERENCE → "Worktree & branches"); step 4 needs it. Then confirm `baton-pass`,
       `addyosmani-test-driven-development`, `dw-review` and
       `finding-fixer` resolve there.
       Do not substitute the user-scope `tdd` skill. In VBE, do not substitute the project's
@@ -148,8 +154,6 @@ Both of these held for the `maker-lab-3-5` run (VistaMarkets/vbe#615, #618, #619
       for the whole run, and save it to `baton-runner/<run-id>/house-rules.md`.
       The Workflow refuses to start without it, and it is the only thing
       stopping a writer from "improving" a deliberate constraint.
-- [ ] **Review policy** — default **one round** (below). Offer `max 3` as the
-      opt-in and record whichever is chosen in `STATE.md`.
 - [ ] **Model** — confirm the run model; record it in `STATE.md`.
 - [ ] **Open questions + signoff** — surface ambiguities, proposed criteria, the
       agent and the model. **Do not spawn work unit 1 until the user signs off.**
@@ -165,19 +169,26 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
 1. **WORK unit.** `INCOMPLETE` → spawn a continuation seeded only with its baton
    path, until `COMPLETE`. `NEEDS_USER`/`FATAL` → PAUSE.
 2. **M — commit.** Explicit `git add` of the paths the unit listed. Run-state
-   files need `git add -f` (REFERENCE → "Audit trail"). Transient red is fine.
+   files need `git add -f` (REFERENCE → "Audit trail"). One commit per unit:
+   `feat(phase-N): <what>` for work, `fix(phase-N): <what>` for a fix unit or
+   `finding-fixer`. Transient red is fine.
 3. **REVIEW unit (fast gate + criteria).** Foreground
    `GATE_PROFILE=fast scripts/gate.sh baton-runner/<run-id>/gate-phase-<N>-iter-<k>/`.
-   Exit 2 / `GATE: PARTIAL profile=fast` is the **good** outcome here — `fast`
-   can never exit 0 in a repo with gate profiles. Exit 1 → `VERDICT: ISSUES`.
-   `ISSUES` → fix unit scoped to the gate failures → commit → re-spawn the
-   review unit. That loop is bounded by the per-phase thrash alarm, not by the
-   review-round policy; it did not fire on the reference run.
+   A result that matches `fast_ok` is green; in VBE that is exit 2 /
+   `GATE: PARTIAL profile=fast`, never exit 0. With `gate_slow: yes`, run this
+   gate yourself first and hand the unit its result (REFERENCE → "The gates").
+   On `VERDICT: ISSUES` the NOTES say which kind, and the kind picks the unit:
+   - `issues=gate` → fix unit scoped to the gate failures;
+   - `issues=criteria` → work-unit continuation seeded with the review baton.
+
+   Then commit and re-spawn the review unit. The per-phase thrash alarm bounds
+   that loop; it did not fire on the reference run.
 4. **M — clean the tree.** `dw-review` reviews **committed work
-   only**; `git status --porcelain` must be empty before step 5 (the review
-   baton sits in gitignored `baton-pass/`, so it never shows there).
+   only**; `git status --porcelain` must be empty before step 5. Commit any
+   run-state file, or file a unit listed, that still shows. Never commit gate
+   logs or batons, and never delete them to get there. Anything else → PAUSE.
 5. **M — run `dw-review` yourself** via the `Workflow` tool. Three lanes
-   chosen from the diff + the `critical-thinking` skeptic; `model` = the run
+   chosen from the diff + the skeptic; `model` = the run
    model and `effort: 'high'` on **every** `agent()` call. Diff three-dot
    against **the phase base branch**, which is stacked: phase 2 diffs against
    phase 1, not `origin/main`. Persist the whole result to
@@ -185,12 +196,17 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
    extractor's summary — the extractor stamps `F1..Fn` on the confirmed
    findings, and those ids are how step 6 addresses them. Template + extractor:
    REFERENCE → "The dw-review Workflow".
-   Skeptic verdict `BLOCK` → PAUSE.
+   Skeptic verdict `BLOCK` → PAUSE. Pending questions don't pause the phase:
+   list each one in the draft PR body for the user.
+   `confirmed: 0` → nothing to fix, so skip steps 6 and 7. That includes
+   `NO-FINDINGS`, but only once the scope check in REFERENCE → "Persisting and
+   reading the result" passes.
 6. **M — run `finding-fixer` yourself** via the `Workflow` tool, over **every**
    CONFIRMED finding. Group the `F<n>` ids by the path prefix in their
    `location` (2–4 groups); each group's `findings` is a *pointer* — the ids
    plus the path to the persisted review JSON — so the adjudicators read the
-   bodies and you never do. `verify` is the fast gate. `houseRules` is the
+   bodies and you never do. `verify` is the fast gate, or a shorter command
+   with `gate_slow: yes`. `houseRules` is the
    pre-flight block **plus any judgement call you have already decided** (the
    reference run chose allowlist over denylist for an environment fix), stated
    as decided so no adjudicator re-opens it. Persist the result to
@@ -198,17 +214,21 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
    Step 4: reading the diff is not yours — step 8's full gate and step 9's
    closing unit are that check. Args + grouping: REFERENCE → "The finding-fixer
    Workflow".
-   A **before-merge** finding that ends `unresolved`,
-   `real-but-decided-elsewhere`, or in the writer's `skipped` list → PAUSE.
+   Every **before-merge** finding must end **closed**: ruled `refuted` or
+   `already-handled`, or ruled `fix-here` and in the writer's `applied` list with
+   no `BLOCKED:`, `UNREPORTED:` or `ATTACK:` line naming it. Any that isn't →
+   PAUSE. For other findings, log those lines and carry on; the closing unit
+   records them as open.
 7. **M — commit the fix.**
 8. **M — run the full gate** as your own `run_in_background: true` Bash with
-   `timeout: 600000`, and read **only** the `GATE:` line and the exit code
-   (REFERENCE → "The full gate"). Non-zero → fix unit → commit → re-run the
-   gate, bounded by the thrash alarm.
+   `timeout: 3600000`, and read **only** the `GATE:` line and the exit code
+   (REFERENCE → "Full gate"). A result that isn't `full_ok` → fix unit →
+   commit → re-run the gate, bounded by the thrash alarm. **No `exit=` line means
+   the gate was killed, not that it failed:** re-run it, with no fix unit.
 9. **CLOSING unit.** Told the gate already passed at this HEAD and that it must
    **not** re-run it. Re-verifies each criterion after the fixes, **writes** the
    durable review record `docs/reviews/YYYY-MM-DD-dw-review-<slug>.md` from the
-   review JSON + the fixer JSON — the exact sha named, every confirmed finding
+   review JSON + the fixer JSON (if step 6 ran) — the exact sha named, every confirmed finding
    dispositioned — then writes `baton-runner/<run-id>/digest-phase-<N>.md`
    (≤40 lines) and a closing baton. `VERDICT: ISSUES` → PAUSE. Its NOTES carries
    `dispositions=<n>`; that number ≠ the extractor's `confirmed:` count → PAUSE,
@@ -219,45 +239,44 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
     `feat/<run-id>/phase-(N+1)` from this tip, advance.
 
 Clean-path budget: **3 Agent spawns + 2 Workflows per phase** (5 units) — work,
-review, closing, plus the two Workflow steps. A work continuation or a
-gate-failure fix unit adds one each. The reference run spent 16 units on 3
+review, closing, plus the two Workflow steps. A work continuation, a fix unit or
+a repeated review unit adds one each. The reference run spent 16 units on 3
 phases against a 75 ceiling, on the older shape that fixed findings in a unit.
 
-When all phases are `CLEAN` + PR'd: set `STATE = DONE` and summarize (draft PRs,
+When all phases are `CLEAN` or waived by the user, and PR'd: set `STATE = DONE` and summarize (draft PRs,
 stacked-merge order, any waivers).
 
 ### CLEAN
 
 `CLEAN` iff **both**:
 
-- the **full** gate exits 0 (`GATE: PASS profile=full`, or plain `GATE: PASS` in a
-  repo without gate profiles) at the phase HEAD, and
-- the skeptic verdict is `APPROVE` or `MERGE-WITH-FIXES` **and every
-  before-merge item is closed** — applied by the fixer's writer, or ruled
-  `refuted` / `already-handled` by an adjudicator. The evidence check is the
-  closing unit's record, which quotes that adjudicator verbatim; the manager
+- the **full** gate's result matches `full_ok` at the phase HEAD, and
+- the review verdict is `APPROVE` or `MERGE-WITH-FIXES` **and every
+  before-merge item is closed** as step 6 defines it, or the verdict is
+  `NO-FINDINGS` and its scope check passed. The evidence check is the
+  closing unit's record, which quotes each adjudicator verbatim; the manager
   never reads it.
 
-`BLOCK`, a before-merge item left `unresolved` / `real-but-decided-elsewhere` /
-`skipped`, or a closing `VERDICT: ISSUES` → PAUSE. Never waive on your own;
-waiving is the user's call at the pause. An adjudicator overturning a finding —
+`BLOCK`, a before-merge item that isn't closed, or a closing `VERDICT: ISSUES`
+→ PAUSE. Never waive on your own; waiving is the user's call at the pause
+(REFERENCE → "Failure handling"). An adjudicator overturning a finding —
 before-merge or not — is the workflow working: log it, carry on, and the
 closing unit records it in the review record.
 
-### Review policy: one round by default
+### Review policy: one round
 
 Put every CONFIRMED finding through a single `finding-fixer` run and do **not**
 re-review.
 Rounds do not converge — measured across 10 real loop runs, ~0% of findings
 carry from one round to the next while 22–56% of the *files* overlap, so an
-extra round buys fresh noise rather than closure. `max 3` review rounds stays
-available as an explicit opt-in, recorded in `STATE.md`.
+extra round buys fresh noise rather than closure. A user who wants another
+review can run `dw-review` on the draft PR.
 
 ### Detecting "no progress" without reading the baton
 
 Every unit embeds a numeric progress token in `NOTES` (e.g. `progress=criteria
-2/5; files 4`). Compare NOTES across consecutive `INCOMPLETE` returns from the
-same phase:
+2/5; files 4`). Compare only that token, not the prose around it, across
+consecutive `INCOMPLETE` returns from the same phase:
 
 - unchanged across 3 consecutive `INCOMPLETE` returns → fatal, PAUSE with a
   failure baton;

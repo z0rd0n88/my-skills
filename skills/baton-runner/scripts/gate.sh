@@ -16,7 +16,7 @@ mkdir -p "$LOG_DIR" || { echo "GATE: FAIL (setup error)"; exit 1; }
 
 # MYPY_TARGET: the path mypy type-checks. Override per-project (e.g. `src/foo`,
 # `src`, `.`); defaults to `src`. Set in the worktree env or via the manager at
-# pre-flight; documented in REFERENCE.md.
+# pre-flight, which records it in STATE.md.
 MYPY_TARGET="${MYPY_TARGET:-src}"
 
 run() {
