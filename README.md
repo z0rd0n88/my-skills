@@ -9,7 +9,7 @@ The repo is also a plugin marketplace named `my-skills` (`.claude-plugin/marketp
 | Plugin | Skills |
 |---|---|
 | `zord-review` | 12: the carried review skills (`multi-agent-review`, `reasoned-review`, `total-review`, `total-review-scaffold`), `dw-review`, `finding-fixer`, `pr-review-router`, `code-cleaver`, `audit-numeric-types`, `ci-parity-run`, `skill-sheriff-cc`, `drift-status-check`, plus the `total-review-init` command |
-| `zord-workflow` | 29: `workflow-router`, build runners, spec-to-test development, batons and handoffs, branch and PR wrap-up, specs and weekly wrap-ups, session and cloud-environment helpers, mod and theme authoring (`creating-mods`, `creating-themes`), writing modes (`chiquita`, `bro-*`, `i-have-adhd`, `vista-improve-prompt`) and tools (`vercel-*`) |
+| `zord-workflow` | 30: `workflow-router`, build runners, spec-to-test development, `planning-with-files`, batons and handoffs, branch and PR wrap-up, specs and weekly wrap-ups, session and cloud-environment helpers, mod and theme authoring (`creating-mods`, `creating-themes`), writing modes (`chiquita`, `bro-*`, `i-have-adhd`, `vista-improve-prompt`) and tools (`vercel-*`) |
 | `zord-addyosmani` | 26: the vendored `addyosmani-*` skills and `addy-code` |
 | `zord-mattpocock` | 9: the vendored `mattpocock-*` skills |
 
@@ -23,7 +23,7 @@ The repo is also a plugin marketplace named `my-skills` (`.claude-plugin/marketp
 /plugin install zord-mattpocock --marketplace z0rd0n88/my-skills
 ```
 
-A plugin namespaces its skills, so `dw-review` runs as `zord-review:dw-review`. Skills call across plugins: the review skills use `baton-pass`, `spec-tacular`, `pr-merge-cleanup` and `baton-runner` from `zord-workflow`, and `daily-loop`, `big-next-job` and `baton-runner` use the `addyosmani-*` skills, and `baton-runner` needs `dw-review` and `finding-fixer` from `zord-review`. Enable those plugins together.
+A plugin namespaces its skills, so `dw-review` runs as `zord-review:dw-review`. Skills call across plugins: the review skills use `baton-pass`, `spec-tacular`, `pr-merge-cleanup` and `baton-runner` from `zord-workflow`, and `daily-loop`, `big-next-job` and `baton-runner` use the `addyosmani-*` skills, and `baton-runner` needs `dw-review` and `finding-fixer` from `zord-review`, and `addy-code` uses `planning-with-files` from `zord-workflow`. Enable those plugins together.
 
 Every plugin's `source` is the repo root, so each lists its skill folders. A new skill under `skills/` loads in no plugin until it is added to one list in `marketplace.json`; `scripts/check-marketplace.sh` fails CI until it is. The exceptions are `multi-agent-review-codex` and `reasoned-review-codex`: they are written for Codex, so no plugin lists them and Claude Code doesn't load them. Commands live in `refs/commands/`, because every plugin would load a root `commands/` folder. `skills/icon-switcher` is saved but not enabled: it sits in `NOT_ENABLED` in `scripts/check-marketplace.sh` and in no plugin. To enable it, add it to a plugin list and delete it from that set.
 
@@ -32,6 +32,8 @@ Every plugin's `source` is the repo root, so each lists its skill folders. A new
 `skills/walk-off` is a fork of [agenthub](https://github.com/alirezarezvani/claude-skills) with judge voting adapted from [horse-race](https://github.com/qiao/horse-race). Both are MIT; notices are in `LICENSES/agenthub.txt` and `LICENSES/horse-race.txt`.
 
 `skills/iron-ham-split` is a copy of [Iron-Ham/split](https://github.com/Iron-Ham/split) (MIT), renamed with an `iron-ham-` prefix. Its README names the source commit; the notice is in `LICENSES/iron-ham-split.txt`. One local change: Phase 5 stacks branch K on branch K-1 rather than on the merge base, so each PR's diff shows only its own group.
+
+`skills/planning-with-files` is an unchanged copy of [OthmanAdi/planning-with-files](https://github.com/OthmanAdi/planning-with-files) v3.35.0 at commit `82adfce` (its `skills/planning-with-files/` folder; MIT, notice in `LICENSES/planning-with-files.txt`). It keeps its name because `addy-code` and `daily-loop` call it by that name. Upstream's hooks, which feed the plan back to Claude on every prompt and tool call, are built to stay off when the skill loads from a plugin like `zord-workflow`; they run after an `npx skills add` install. Its `/planning-with-files:*` commands come only with upstream's own plugin.
 
 `skills/mattpocock-*` are copies of [mattpocock/skills](https://github.com/mattpocock/skills) at commit `c55ee46`, by Matt Pocock, renamed with a `mattpocock-` prefix (cross-skill references updated to match). MIT licensed; notice in `LICENSES/mattpocock-skills.txt`. One local change: `mattpocock-git-guardrails-claude-code` checks commands with a Python `shlex` parser (`scripts/block-dangerous-git.py`) instead of regexes, fails closed, and has a self-check in `test-block-dangerous-git.sh`.
 
