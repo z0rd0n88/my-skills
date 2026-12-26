@@ -173,14 +173,17 @@ For each phase in order, on branch `feat/<run-id>/phase-N`, with fresh context
 
    ```bash
    git status --porcelain -uall -- . ':!baton-runner' ':!baton-pass'
-   git status --porcelain --ignored -- . ':!baton-runner' ':!baton-pass' | grep '^!!'
+   git status --porcelain -unormal --ignored -- . ':!baton-runner' ':!baton-pass' | grep '^!!'
    ```
 
    `git add` each path the first prints, by name. A path that can't be part of the
-   work (build output, a secret) → PAUSE. The second lists what the repo ignores.
+   work (build output, a secret) → PAUSE. The second lists what the repo ignores,
+   often as whole folders.
    Caches, dependencies and build output are expected there. A source, test or
    config file is not: the unit wrote it and the PR would lose it, so add it with
-   `git add -f`. Not sure, or it may hold a secret → PAUSE. After the commit the
+   `git add -f`, and add any ignored file the unit's NOTES name. Add files by name,
+   never a folder: list a folder's files first if you can't tell what is in it.
+   Not sure, or it may hold a secret → PAUSE. After the commit the
    first command must print nothing. **Commit this way after every unit and after `finding-fixer`:** the
    gate runs on the working tree, so a file you miss still passes the gate and
    then isn't in the PR. Run-state
