@@ -482,12 +482,13 @@ class Breaks(unittest.TestCase):
                                  "no Start here command runs Phase 2")
 
     def test_retired_command_beside_a_valid_one_fails(self):
-        for cmd in ("`/baton-runner-managed` over §7.", "/my-skills:baton-runner-managed (phases 1 from §7)."):
+        for cmd in ("`/baton-runner-managed` over §7.", "/my-skills:baton-runner-managed (phases 1 from §7).",
+                    "run baton-runner-managed.", "`baton-runner-managed` over §7."):
             with self.subTest(cmd=cmd):
                 self.assertFails(GOOD.replace("`/baton-runner` over §7.", "`/baton-runner` over §7, then " + cmd),
                                  "build-plan", "/baton-runner-managed, which no longer exists")
         rep = run(GOOD.replace("`/baton-runner` over §7.", "`/baton-runner` over §7; see "
-                               "`skills/baton-runner-managed/SKILL.md`."))
+                               "`skills/baton-runner-managed/SKILL.md`, once named baton-runner-managed."))
         self.assertFalse(rep.failed, rep.render())
 
     def test_prose_mention_is_not_a_command(self):

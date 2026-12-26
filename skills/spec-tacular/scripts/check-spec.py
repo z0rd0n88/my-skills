@@ -169,7 +169,7 @@ CONSUMES_WORDS = {"none", "nothing", "from", "in", "at", "and", "via", "phase", 
 COMMAND = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?(baton-runner|big-next-job|spec-to-test-development"
                      r"|remote-session-orchestration)(?![\w/-]|\.\w)|`(Agent)\b")
 # a command for a skill that no longer exists
-RETIRED = re.compile(r"(?<![\w./-])/(?:[\w-]+:)?baton-runner-managed(?![\w/-]|\.\w)")
+RETIRED = re.compile(r"(?<![\w./-])/?(?:[\w-]+:)?baton-runner-managed(?![\w/-]|\.\w)")
 PARALLEL = {"Agent", "remote-session-orchestration"}
 # a name without '/', in backticks or not, is a command only after 'run', or before its phase list, a path,
 # 'over' or 'with'; a backticked parallel step also on its own, but not as a possessive (`Agent`'s)
@@ -1145,7 +1145,8 @@ def check_start_here(body, sh: int, start: int, phases, edges, gated: set[int], 
         l = body[k]
         if l.startswith("### "):
             break
-        if RETIRED.search(l):
+        if any(c.group(0)[0] == "/" or BARE_RUN.search(l, 0, c.start()) or BARE_TAIL.match(l, c.end())
+               for c in RETIRED.finditer(l)):
             rep.fail("build-plan", start + k + 1,
                      "Start here names /baton-runner-managed, which no longer exists; use /baton-runner")
         spans = [m.span() for m in CODE_SPAN.finditer(l)]

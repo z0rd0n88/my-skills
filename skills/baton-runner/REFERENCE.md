@@ -584,7 +584,8 @@ Read the logs if you need detail.
 WAIVED BY THE USER: <what they accepted, or "nothing">. A waived item is not a
 reason for VERDICT: ISSUES; record it as waived.
 GUIDED BY THE USER: <their direction after a BLOCK, or "nothing">. Quote it in the
-record under the verdict.
+record under the verdict. If it asked for a code change the tree doesn't have, that is
+VERDICT: ISSUES, issues=code.
 
 1. Re-verify each acceptance criterion against the tree AS IT NOW STANDS, after
    the review fixes. The criteria: <criteria list>. A criterion that the fixes
@@ -680,7 +681,7 @@ Where the user's guidance goes:
 
 | What paused | Do this with the direction |
 |---|---|
-| Skeptic verdict `BLOCK` | Add it as a house rule. If it asks for a code change that no confirmed finding covers, spawn a work-unit continuation with it and commit first: `finding-fixer` only acts on findings. Then go on to step 6. Don't re-run `dw-review`. The PR body and the record still say `BLOCK` and quote the direction. |
+| Skeptic verdict `BLOCK` | Add it as a house rule. If it asks for a code change that no confirmed finding covers, spawn a work-unit continuation with it and commit first: `finding-fixer` only acts on findings. Then go on to step 6, or to step 8 if nothing was confirmed. Don't re-run `dw-review`. The PR body and the record still say `BLOCK` and quote the direction. |
 | A before-merge finding still open after step 6 | Commit what the writer applied (step 7). Then re-run `finding-fixer` over the open ids only, with the direction as a house rule. Each group's `findings` also points to the last fixer file's `coverage` and `attack`, so a proven bypass isn't ruled `already-handled`. Save to `fixer-phase-<N>-r<k>.json`; never overwrite an earlier file. |
 | Closing `VERDICT: ISSUES`, `issues=code` | Work-unit continuation seeded with the failure baton and the direction, commit, then steps 8 and 9 again. |
 | Closing `VERDICT: ISSUES`, `issues=record` | A fresh closing unit with the direction and the path of the existing review record. |
